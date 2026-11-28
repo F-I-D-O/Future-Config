@@ -1,34 +1,28 @@
-
 cmake_minimum_required(VERSION 3.22)
 
-project(future-config-vcpgk-tests)
+project(future-config-vcpgk-tests NONE)
 
 enable_testing()
 
-# ensure the triplet is set
-if(NOT DEFINED FCONFIG_VCPKG_TEST_TRIPLET)
-	message(FATAL_ERROR "FCONFIG_VCPKG_TEST_TRIPLET must be set")
-endif()
+# ensure the triplet and the vcpkg executable are set
+foreach(required_variable FCONFIG_VCPKG_TEST_TRIPLET FCONFIG_VCPKG_EXECUTABLE)
+	if(NOT ${required_variable})
+		message(FATAL_ERROR "${required_variable} must be set")
+	endif()
+endforeach()
 
+# The packages are installed to the build directory, so that the vcpkg installation itself is not modified. The binary
+# cache is disabled, as vcpkg cannot detect the changes in the future-config sources.
 set(FCONFIG_PORT_DIR "${CMAKE_CURRENT_LIST_DIR}/../../port")
-set(FCONFIG_TEST_VCPKG_INSTALL_COMMAND vcpkg install future-config
-	--overlay-ports=${FCONFIG_PORT_DIR}
-	--binarysource=clear
-	--triplet=${FCONFIG_VCPKG_TEST_TRIPLET}
+add_test(
+	NAME vcpkg_install_test
+	COMMAND
+		"${FCONFIG_VCPKG_EXECUTABLE}"
+		install
+		future-config
+		--overlay-ports=${FCONFIG_PORT_DIR}
+		--binarysource=clear
+		--triplet=${FCONFIG_VCPKG_TEST_TRIPLET}
+		--x-install-root=${CMAKE_BINARY_DIR}/vcpkg_installed
 )
-set(FCONFIG_TEST_VCPKG_REMOVE_COMMAND vcpkg remove future-config
-	--triplet ${FCONFIG_VCPKG_TEST_TRIPLET}
-)
-if(FCONFIG_VCPKG_TEST_OVERLAY_TRIPLET_DIR)
-	list(APPEND FCONFIG_TEST_VCPKG_INSTALL_COMMAND "--overlay-triplets=${FCONFIG_VCPKG_TEST_OVERLAY_TRIPLET_DIR}")
-	list(APPEND FCONFIG_TEST_VCPKG_REMOVE_COMMAND "--overlay-triplets=${FCONFIG_VCPKG_TEST_OVERLAY_TRIPLET_DIR}")
-endif()
-
-add_test(NAME vcpkg_remove COMMAND ${FCONFIG_TEST_VCPKG_REMOVE_COMMAND})
-add_test(NAME vcpkg_install_test COMMAND ${FCONFIG_TEST_VCPKG_INSTALL_COMMAND})
-
-# setup the relationship between the test and the fixture
-set_tests_properties(vcpkg_install_test PROPERTIES FIXTURES_REQUIRED vcpkg)
-set_tests_properties(vcpkg_remove PROPERTIES FIXTURES_SETUP vcpkg)
-
-
+set_tests_properties(vcpkg_install_test PROPERTIES TIMEOUT 3600)
