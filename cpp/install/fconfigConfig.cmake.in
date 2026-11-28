@@ -5,6 +5,9 @@ include(CMakeFindDependencyMacro)
 # dependencies
 find_dependency(fkYAML)
 find_dependency(spdlog)
+if("@FCONFIG_USE_FMT@")
+	find_dependency(fmt)
+endif()
 
 include ("${CMAKE_CURRENT_LIST_DIR}/future-configTargets.cmake")
 

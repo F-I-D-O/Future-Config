@@ -3,8 +3,18 @@
 //
 
 #include "future-config/Config_object.h"
+#include "future-config/format.h"
 
+#include <array>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 
 namespace fc {
@@ -19,7 +29,11 @@ std::string float_to_string(double value) {
 	if(std::isinf(value)) {
 		return value > 0 ? ".inf" : "-.inf";
 	}
-	auto string = format::format("{}", value);
+	// The shortest representation that is read back as the same number. std::to_chars is used instead of the format
+	// library, because its result is the same for all compilers and standard libraries.
+	std::array<char, 32> buffer{};
+	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+	std::string string(buffer.data(), result.ptr);
 	if(string.find_first_of(".e") == std::string::npos) {
 		string += ".0";
 	}

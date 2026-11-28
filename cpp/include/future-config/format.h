@@ -7,9 +7,10 @@
 #pragma once
 
 #if __has_include(<format>)
-	#include <format>
+	#include <format> // IWYU pragma: export
 	namespace format = std;
 #else
-	#include <fmt/core.h>
+	// fmt/core.h does not provide fmt::format since fmt 11
+	#include <fmt/format.h> // IWYU pragma: export
 	namespace format = fmt;
 #endif

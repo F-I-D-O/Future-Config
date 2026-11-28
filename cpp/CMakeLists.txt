@@ -43,6 +43,13 @@ set(FCONFIG_JINJA_TEMPLATE_BUILD_PATH $<TARGET_FILE_DIR:fconfig_builder>/data/co
 find_package(fkYAML CONFIG REQUIRED)
 find_package(inja CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
+# The fmt library is used instead of the standard format library if the standard library does not provide it (see
+# include/future-config/format.h).
+include(CheckIncludeFileCXX)
+check_include_file_cxx(format FCONFIG_HAS_STD_FORMAT)
+if(NOT FCONFIG_HAS_STD_FORMAT)
+	set(FCONFIG_USE_FMT ON)
+endif()
 if(FCONFIG_USE_FMT)
 	find_package(fmt CONFIG REQUIRED)
 endif()
@@ -154,9 +161,10 @@ target_link_libraries(future-config-static PRIVATE fkYAML::fkYAML)
 # we need to expose the spdlog headers as they are used in the public API
 target_link_libraries(future-config PRIVATE spdlog::spdlog)
 target_link_libraries(future-config-static PRIVATE spdlog::spdlog)
+# fmt is used in the public headers, so it has to be propagated to the targets using future-config
 if(FCONFIG_USE_FMT)
-	target_link_libraries(future-config PRIVATE fmt::fmt)
-	target_link_libraries(future-config-static PRIVATE fmt::fmt)
+	target_link_libraries(future-config PUBLIC fmt::fmt)
+	target_link_libraries(future-config-static PUBLIC fmt::fmt)
 endif()
 
 target_link_libraries(fconfig_builder PRIVATE fkYAML::fkYAML)
