@@ -7,6 +7,19 @@ All **unit tests** can be executed by running ctest. The unit tests include:
 - C++ tests: these can be also executed by running the `test_run` target
 - CMake tests
 
+## Static analysis
+Two checks run when the `test_run` target is built, and a finding is a build error. Both use the LLVM tools:
+
+- **Includes** ([clang-tidy](https://clang.llvm.org/extra/clang-tidy/), configured in [`.clang-tidy`](.clang-tidy)): the `misc-include-cleaner` check requires that every used symbol is provided by a directly included header, and that every included header is used. This prevents code that compiles only with some standard libraries, because of their transitive includes.
+- **Exported symbols** (clang-query, rules in [`test/cmake/missing_exports.query`](test/cmake/missing_exports.query)): everything declared in a public header (`include/future-config`) and defined in a source file has to have the `FUTURE_CONFIG_EXPORT` macro, either itself or its class. Without the macro, the symbol is missing in the shared library on Windows, while on Linux it works. What is not a part of the API belongs to an internal header in `src` (e.g., [`src/common_internal.h`](src/common_internal.h)).
+
+The checks require clang-tidy 17 or newer, clang-query from the same LLVM installation, and a Makefile or Ninja generator; the configuration fails otherwise. They can be turned off by setting `FCONFIG_ENABLE_CLANG_TIDY` to `OFF` (the platform tests do that).
+
+Limitations:
+
+- The include check analyses the `.cpp` files of the `test_run` target (all library sources and tests), not the headers on their own and not `src/builder_runner.cpp`. Code in a preprocessor branch of another platform is not checked.
+- The export check does not cover friend declarations and `extern template` declarations.
+
 ## Platform tests
 Additionally, there are platform tests that check the library on all supported platforms and compilers. They are run by a CMake script, [`test/run_tests.cmake`](test/run_tests.cmake):
 

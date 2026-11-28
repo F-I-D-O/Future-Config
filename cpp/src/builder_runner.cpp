@@ -7,6 +7,7 @@
 #include "builder_runner.h"
 #include "future-config/common.h"
 #include "Builder.h"
+#include "common_internal.h"
 #include "future-config/format.h"
 #include "future-config/loading.h"
     

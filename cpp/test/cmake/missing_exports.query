@@ -1,0 +1,27 @@
+# clang-query script that finds the declarations in the public headers that are not exported from the shared library,
+# i.e., they lack the FUTURE_CONFIG_EXPORT macro. It is run by CheckExports.cmake: every match is an error.
+#
+# What has to be exported is everything declared in a public header and defined in a source file: functions, member
+# functions, and variables. What is defined in the header (inline functions, templates) is not exported. A member is
+# exported either individually or with its class. The rules follow https://llvm.org/docs/InterfaceExportAnnotations.html
+#
+# The macro itself cannot be matched, so its expansion is: a visibility attribute (GCC, Clang) or dllimport (MSVC).
+
+set output diag
+set bind-root false
+
+let inPublicHeader isExpansionInFileMatching("include.future-config.")
+let isExported anyOf(hasAttr("attr::Visibility"), hasAttr("attr::DLLImport"), hasAttr("attr::DLLExport"))
+let inTemplate anyOf(hasAncestor(classTemplateDecl()), hasAncestor(functionTemplateDecl()), hasAncestor(classTemplatePartialSpecializationDecl()))
+
+# functions declared in a header and defined in a source file
+match functionDecl(inPublicHeader, unless(cxxMethodDecl()), unless(hasAnyBody(stmt())), unless(isDeleted()), unless(isDefaulted()), unless(isImplicit()), unless(isTemplateInstantiation()), unless(inTemplate), unless(isStaticStorageClass()), unless(isInAnonymousNamespace()), unless(hasParent(friendDecl())), unless(isExported)).bind("function_not_exported")
+
+# member functions declared in a header and defined in a source file
+match cxxMethodDecl(inPublicHeader, unless(hasAnyBody(stmt())), unless(isDeleted()), unless(isDefaulted()), unless(isImplicit()), unless(isPure()), unless(isTemplateInstantiation()), unless(inTemplate), unless(isExported), unless(ofClass(cxxRecordDecl(isExported)))).bind("member_function_not_exported")
+
+# variables and static data members declared in a header and defined in a source file
+match varDecl(inPublicHeader, hasGlobalStorage(), unless(isDefinition()), unless(isTemplateInstantiation()), unless(inTemplate), unless(isExported), unless(hasParent(cxxRecordDecl(isExported)))).bind("variable_not_exported")
+
+# a class with a virtual member function defined in a source file has to be exported as a whole (because of its vtable)
+match cxxRecordDecl(inPublicHeader, isDefinition(), unless(isTemplateInstantiation()), unless(inTemplate), has(cxxMethodDecl(isVirtual(), unless(isPure()), unless(isImplicit()), unless(isDefaulted()), unless(hasAnyBody(stmt())))), unless(isExported)).bind("class_with_virtual_functions_not_exported")

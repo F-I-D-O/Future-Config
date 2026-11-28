@@ -1,8 +1,12 @@
 \
 #include "gtest/gtest.h"
+#include <memory>
+#include <type_traits>
+#include <vector>
 
 #include "Merger.h"
 #include "./common.h"
+#include "future-config/Config_object.h"
 
 namespace fc {
 

@@ -3,9 +3,15 @@
 //
 
 #include "Command_line_parser.h"
+#include "future-config/format.h"
 #include "Parser.h"
 #include "Resolver.h"
+#include "future-config/Config_object.h"
 #include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <utility>
+#include <variant>
 #include <vector>
 #include <string>
 #include <memory> // For std::unique_ptr and std::make_unique

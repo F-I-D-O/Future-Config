@@ -3,9 +3,11 @@
 //
 
 #include <gtest/gtest.h>
+#include <vector>
 
 #include "Resolver.h"
 #include "./common.h"
+#include "future-config/Config_object.h"
 
 namespace fc {
 

@@ -1,0 +1,12 @@
+# Static analysis of the C++ sources. It runs during the compilation of the test target (see test/CMakeLists.txt).
+#
+# misc-include-cleaner: every used symbol has to be provided by a directly included header (transitive includes differ
+# between the standard library implementations), and every included header has to be used.
+Checks: '-*,misc-include-cleaner'
+WarningsAsErrors: '*'
+CheckOptions:
+  # The third-party libraries are included by their public headers, not by the internal headers that define the
+  # symbols. The same holds for the POSIX functions declared in the C headers, and for the Windows SDK (windows.h).
+  # Both path separators are matched, as the headers are matched by their file paths.
+  misc-include-cleaner.IgnoreHeaders: 'fkYAML[/\\].*;inja[/\\].*;spdlog[/\\].*;tclap[/\\].*;gtest[/\\].*;stdio\.h;stdlib\.h;Windows Kits[/\\].*'
+HeaderFilterRegex: '.*[/\\](src|include[/\\]future-config|test)[/\\][^/\\]*\.h$'

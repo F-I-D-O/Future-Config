@@ -1,9 +1,12 @@
 #include "gtest/gtest.h"
 
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "Command_line_parser.h"
 #include "./common.h"
+#include "future-config/Config_object.h"
 
 namespace fc {
 

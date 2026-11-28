@@ -65,6 +65,84 @@ add_executable(test_run
 # disable module scanning for the test target to avoid translation unit name conflict with MSBuild.
 set_property(TARGET test_run PROPERTY CXX_SCAN_FOR_MODULES OFF)
 
+# Static analysis (see ../.clang-tidy): the test target contains all the library sources and all the tests, so all of
+# them are checked when it is compiled.
+if(FCONFIG_ENABLE_CLANG_TIDY)
+	set(FCONFIG_CLANG_TIDY_OFF_HINT "Set FCONFIG_ENABLE_CLANG_TIDY to OFF to build the tests without the static analysis.")
+	if(NOT CMAKE_GENERATOR MATCHES "Makefiles|Ninja")
+		message(FATAL_ERROR "The ${CMAKE_GENERATOR} generator cannot run clang-tidy. ${FCONFIG_CLANG_TIDY_OFF_HINT}")
+	endif()
+	find_program(FCONFIG_CLANG_TIDY_EXECUTABLE clang-tidy)
+	if(NOT FCONFIG_CLANG_TIDY_EXECUTABLE)
+		message(FATAL_ERROR "clang-tidy not found. ${FCONFIG_CLANG_TIDY_OFF_HINT}")
+	endif()
+	execute_process(
+		COMMAND "${FCONFIG_CLANG_TIDY_EXECUTABLE}" --version
+		OUTPUT_VARIABLE FCONFIG_CLANG_TIDY_VERSION_OUTPUT
+		COMMAND_ERROR_IS_FATAL ANY
+	)
+	string(REGEX MATCH "version ([0-9]+)" FCONFIG_CLANG_TIDY_VERSION_MATCH "${FCONFIG_CLANG_TIDY_VERSION_OUTPUT}")
+	if(CMAKE_MATCH_1 LESS 17)
+		message(FATAL_ERROR
+			"clang-tidy 17 or newer is required, found ${FCONFIG_CLANG_TIDY_EXECUTABLE}: "
+			"${FCONFIG_CLANG_TIDY_VERSION_OUTPUT}. ${FCONFIG_CLANG_TIDY_OFF_HINT}"
+		)
+	endif()
+	set(FCONFIG_CLANG_TIDY_COMMAND "${FCONFIG_CLANG_TIDY_EXECUTABLE}")
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+		# clang-tidy ignores the MSVC options that start with a slash, so it would analyse the code with the exceptions
+		# disabled (/EHsc is in the default CMake flags), and report every throw and try as an error
+		list(APPEND FCONFIG_CLANG_TIDY_COMMAND --extra-arg=-EHsc)
+	endif()
+	set_property(TARGET test_run PROPERTY CXX_CLANG_TIDY "${FCONFIG_CLANG_TIDY_COMMAND}")
+
+	# Check of the exported symbols (see cmake/missing_exports.query): clang-query parses a source file that includes
+	# all the public headers, as a client of the shared library would see them. clang-query is taken from the same LLVM
+	# installation as clang-tidy.
+	file(REAL_PATH "${FCONFIG_CLANG_TIDY_EXECUTABLE}" FCONFIG_CLANG_TIDY_REAL_PATH)
+	cmake_path(GET FCONFIG_CLANG_TIDY_REAL_PATH PARENT_PATH FCONFIG_LLVM_BIN_DIR)
+	find_program(FCONFIG_CLANG_QUERY_EXECUTABLE clang-query HINTS "${FCONFIG_LLVM_BIN_DIR}")
+	if(NOT FCONFIG_CLANG_QUERY_EXECUTABLE)
+		message(FATAL_ERROR "clang-query not found. ${FCONFIG_CLANG_TIDY_OFF_HINT}")
+	endif()
+
+	file(GLOB FCONFIG_PUBLIC_HEADERS "${PROJECT_SOURCE_DIR}/include/future-config/*.h")
+	set(FCONFIG_EXPORT_CHECK_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/export_check.cpp")
+	set(FCONFIG_EXPORT_CHECK_STAMP "${CMAKE_CURRENT_BINARY_DIR}/export_check.stamp")
+	list(TRANSFORM FCONFIG_PUBLIC_HEADERS REPLACE "(.+)" "#include \"\\1\"" OUTPUT_VARIABLE FCONFIG_EXPORT_CHECK_INCLUDES)
+	list(JOIN FCONFIG_EXPORT_CHECK_INCLUDES "\n" FCONFIG_EXPORT_CHECK_INCLUDES)
+	file(CONFIGURE OUTPUT "${FCONFIG_EXPORT_CHECK_SOURCE}" CONTENT "${FCONFIG_EXPORT_CHECK_INCLUDES}\n" @ONLY)
+
+	# The include directories and definitions of the shared library are used, without the definitions that change
+	# the export macro. The test directory provides config/config_paths.h included by configuration.h.
+	set(FCONFIG_EXPORT_CHECK_ARGS
+		-std=c++20
+		-fexceptions
+		"-I${CMAKE_CURRENT_SOURCE_DIR}"
+		"$<LIST:TRANSFORM,$<TARGET_PROPERTY:future-config,INCLUDE_DIRECTORIES>,PREPEND,-I>"
+		"$<LIST:TRANSFORM,$<TARGET_PROPERTY:future-config,COMPILE_DEFINITIONS>,PREPEND,-D>"
+	)
+	add_custom_command(
+		OUTPUT "${FCONFIG_EXPORT_CHECK_STAMP}"
+		COMMAND
+			${CMAKE_COMMAND}
+			-D "CLANG_QUERY_EXECUTABLE=${FCONFIG_CLANG_QUERY_EXECUTABLE}"
+			-D "QUERY_FILE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/missing_exports.query"
+			-D "SOURCE_FILE=${FCONFIG_EXPORT_CHECK_SOURCE}"
+			-D "COMPILER_ARGS=$<JOIN:${FCONFIG_EXPORT_CHECK_ARGS},$<SEMICOLON>>"
+			-D "STAMP_FILE=${FCONFIG_EXPORT_CHECK_STAMP}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckExports.cmake"
+		DEPENDS
+			${FCONFIG_PUBLIC_HEADERS}
+			"${CMAKE_CURRENT_SOURCE_DIR}/cmake/missing_exports.query"
+			"${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckExports.cmake"
+		COMMENT "Checking that the declarations in the public headers are exported"
+		VERBATIM
+	)
+	add_custom_target(export_check DEPENDS "${FCONFIG_EXPORT_CHECK_STAMP}")
+	add_dependencies(test_run export_check)
+endif()
+
 add_dependencies(test_run fconfig_builder)
 
 target_compile_definitions(test_run PRIVATE FUTURE_CONFIG_STATIC_DEFINE) # static flag for the export header

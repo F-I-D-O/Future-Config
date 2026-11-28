@@ -1,13 +1,19 @@
 #include "gtest/gtest.h"
 
+#include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/ostream_sink.h>
 
+#include "future-config/Config_object.h"
+#include "future-config/common.h"
 #include "future-config/configuration.h"
 #include "future-config/loading.h"
 #include "future-config/resources.h"

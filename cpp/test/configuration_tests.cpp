@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <utility>
 
 #include "future-config/configuration.h"
 #include "future-config/resources.h"

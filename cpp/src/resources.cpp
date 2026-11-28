@@ -2,9 +2,12 @@
 // Created by Fido on 2024-12-30.
 //
 
+#include <filesystem>
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <stdexcept>
+#include <sys/types.h>
 #include <unistd.h>
 #endif
 

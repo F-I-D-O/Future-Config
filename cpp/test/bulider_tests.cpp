@@ -4,10 +4,19 @@
 #include <algorithm>
 #include <cctype>
 
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <tuple>
+#include <unordered_map>
 
 #include "Builder.h"
+#include "common_internal.h"
 #include "./common.h"
+#include "future-config/Config_object.h"
 #include "future-config/format.h"
 #include "future-config/loading.h"
 #include "future-config/resources.h"

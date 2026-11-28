@@ -1,10 +1,13 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
+#include <variant>
 
 #include "future-config/format.h"
 #include "future-config/loading.h"
+#include "future-config/Config_object.h"
 
 namespace fc {
 

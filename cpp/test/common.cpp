@@ -4,7 +4,16 @@
 
 #include "common.h"
 
+#include <array>
+#include <cstdio>
+#include <gtest/gtest.h>
+#include <stdexcept>
+#include <string>
+#include <variant>
+#include <vector>
+
 #include "Parser.h"
+#include "future-config/Config_object.h"
 
 namespace fc {
 

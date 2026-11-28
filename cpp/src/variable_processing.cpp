@@ -3,7 +3,6 @@
 //
 
 #include "future-config/loading.h" // For process_variables declaration
-#include "Resolver.h"                  // For fc::Resolver
 #include "future-config/Config_object.h" // For fc::Config_object
 
 namespace fc {

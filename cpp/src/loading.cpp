@@ -4,10 +4,11 @@
 
 #include "future-config/loading.h"
 
-#include "Command_line_parser.h"
 #include "Parser.h"
 #include "Merger.h"
-#include "Resolver.h"
+#include "future-config/Config_object.h"
+#include "future-config/common.h"
+#include <stdexcept>
 
 namespace fc {
 // Config_object load_config(const std::vector<std::unique_ptr<Config_definition_base>>& config_definitions) {

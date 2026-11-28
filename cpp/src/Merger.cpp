@@ -3,6 +3,10 @@
 //
 
 #include "Merger.h"
+#include "future-config/Config_object.h"
+#include <utility>
+#include <variant>
+#include <vector>
     
     
 namespace fc {    

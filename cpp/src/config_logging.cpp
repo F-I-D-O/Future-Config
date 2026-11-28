@@ -1,10 +1,16 @@
 #include <algorithm>
+#include <cstddef>
 #include <map>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
+#include "future-config/Config_object.h"
+#include "future-config/common.h"
 #include "spdlog/spdlog.h"
 
 #include "future-config/format.h"

@@ -1,7 +1,8 @@
-#include <gtest/gtest.h>
+#include <memory>
+#include <vector>
 
-#include "future-config/configuration.h"
-#include "compile_time_tests.h"
+#include "future-config/common.h"
+#include "future-config/loading.h"
 
 namespace fc {
 

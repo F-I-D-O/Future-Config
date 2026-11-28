@@ -1,7 +1,17 @@
+#include <algorithm>
+#include <filesystem>
+#include <iterator>
+#include <memory>
 #include <sstream>
 #include <ranges>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "future-config/common.h"
+#include "common_internal.h"
 #include "future-config/format.h"
     
     

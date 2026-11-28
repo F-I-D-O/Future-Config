@@ -1,9 +1,13 @@
 #include "gtest/gtest.h"
 
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "future-config/Config_object.h"
+#include "future-config/common.h"
 #include "future-config/configuration.h"
 #include "future-config/loading.h"
 #include "future-config/resources.h"

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.31)
 
 option(FCONFIG_BUILD_SHARED_LIBS "If ON, shared libraries will be used during installation. Otherwise, static libraries are build" OFF)
 option(FCONFIG_ENABLE_TESTS "Enables testing and builds tests" ON)
+option(FCONFIG_ENABLE_CLANG_TIDY "If ON, the sources are checked by clang-tidy and clang-query (static analysis) when the test target is built. Requires clang-tidy 17 or newer, clang-query, and a Makefile or Ninja generator" ON)
 option(FCONFIG_BUILDER_COPY_LIBRARY_DEPENDENCIES_MANUALLY "If ON, the library dependencies of the builder tool will be copied manually to the bin directory" ON)
 option(FCONFIG_INSTALL_BUILDER_TOOL_AND_HEADERS_DEBUG "If ON, the builder tool and headers will be installed even in debug mode" ON)
 
@@ -10,6 +11,8 @@ project(future-config VERSION 0.3.0)
 # requirements
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # used modules
 include(GNUInstallDirs) # for standard install directories
