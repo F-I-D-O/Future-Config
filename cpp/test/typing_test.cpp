@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "future-config/Config_object.h"
+#include "future-config/common.h"
 #include "future-config/loading.h"
 #include "Parser.h"
 #include "./common.h"
@@ -274,13 +276,15 @@ TEST(Typing, make_paths_absolute) {
 
 	make_paths_absolute(config, "/base/dir");
 
-	// relative paths
-	EXPECT_EQ(get_typed_value_of(config, "current"), "path /base/dir/results");
-	EXPECT_EQ(get_typed_value_of(config, "parent"), "path /base/shared/data.csv");
-	EXPECT_EQ(get_typed_value_of(config, "bare"), "path /base/dir/logs/app.log");
-	EXPECT_EQ(get_typed_value_of(config, "dot"), "path /base/dir/");
-	EXPECT_EQ(get_typed_value_of(config, "inner_variable"), "path /base/dir/out/${name}");
-	EXPECT_EQ(get_typed_value_of(config.get<Config_object&>("object"), "nested"), "path /base/dir/nested");
+	// Relative paths. The paths are compared as paths, not as texts: the normalization converts the directory separators
+	// to the separators preferred by the platform.
+	using std::filesystem::path;
+	EXPECT_EQ(config.get<path>("current"), path("/base/dir/results"));
+	EXPECT_EQ(config.get<path>("parent"), path("/base/shared/data.csv"));
+	EXPECT_EQ(config.get<path>("bare"), path("/base/dir/logs/app.log"));
+	EXPECT_EQ(config.get<path>("dot"), path("/base/dir/"));
+	EXPECT_EQ(config.get<path>("inner_variable"), path("/base/dir/out/${name}"));
+	EXPECT_EQ(config.get<Config_object&>("object").get<path>("nested"), path("/base/dir/nested"));
 	EXPECT_EQ(
 		config.get_array<std::filesystem::path>("array"),
 		(std::vector<std::filesystem::path>{"/base/dir/a.txt", "/opt/b.txt"})
@@ -491,7 +495,7 @@ protected:
 		const std::vector<const char*>& arguments = {}
 	) const {
 		try {
-			load(local_yaml, arguments);
+			static_cast<void>(load(local_yaml, arguments));
 		} catch(const std::runtime_error& e) {
 			return e.what();
 		}

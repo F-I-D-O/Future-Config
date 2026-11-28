@@ -17,13 +17,22 @@ include(CMakePackageConfigHelpers) # for generating the package configuration fi
 #include(GenerateExportHeader) # for generating the export headers
 include(CTest) # for testing
 
-# set the MSVC runtime library to /MT or MTd if appropriate
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC"
-	AND NOT FCONFIG_BUILD_SHARED_LIBS
-	AND (NOT DEFINED VCPKG_CRT_LINKAGE OR VCPKG_CRT_LINKAGE STREQUAL "static")
-)
-	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-	message(STATUS "Setting static runtime library")
+# Set the MSVC runtime library to /MT or /MTd if appropriate. The runtime library has to be the same as the one used by
+# the dependencies: objects like strings and streams are passed between the libraries, and each runtime library has its
+# own heap. The runtime library of the dependencies is given by the vcpkg triplet: VCPKG_CRT_LINKAGE is only available
+# when building the port, otherwise the triplet name is used (only the *-static triplets use the static runtime library).
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT FCONFIG_BUILD_SHARED_LIBS)
+	if(DEFINED VCPKG_CRT_LINKAGE)
+		string(COMPARE EQUAL "${VCPKG_CRT_LINKAGE}" "static" FCONFIG_STATIC_RUNTIME)
+	elseif(DEFINED VCPKG_TARGET_TRIPLET)
+		string(REGEX MATCH "-static$" FCONFIG_STATIC_RUNTIME "${VCPKG_TARGET_TRIPLET}")
+	else()
+		set(FCONFIG_STATIC_RUNTIME ON)
+	endif()
+	if(FCONFIG_STATIC_RUNTIME)
+		set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+		message(STATUS "Setting static runtime library")
+	endif()
 endif()
 
 # copy runtime dependencies to the build directory using some vcpkg magic
