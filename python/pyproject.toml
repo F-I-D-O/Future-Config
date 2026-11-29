@@ -27,3 +27,5 @@ packages = ["src/fconfig"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+# the expected outputs of the builder are not tests
+norecursedirs = ["data"]
