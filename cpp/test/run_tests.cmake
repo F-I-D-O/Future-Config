@@ -202,7 +202,10 @@ endforeach()
 if(used_images)
 	set(container_source_dir "${FCONFIG_TEST_BUILD_ROOT}/container-src")
 	file(REMOVE_RECURSE "${container_source_dir}")
-	file(COPY "${FCONFIG_REPOSITORY_DIR}/LICENSE.txt" DESTINATION "${container_source_dir}")
+	file(
+		COPY "${FCONFIG_REPOSITORY_DIR}/LICENSE.txt" "${FCONFIG_REPOSITORY_DIR}/test-data"
+		DESTINATION "${container_source_dir}"
+	)
 	file(
 		COPY
 			"${FCONFIG_CPP_DIR}/CMakeLists.txt"

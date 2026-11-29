@@ -157,10 +157,12 @@ target_link_libraries(test_run PRIVATE pantor::inja)
 target_link_libraries(test_run PRIVATE GTest::gtest_main)
 target_link_libraries(test_run PRIVATE spdlog::spdlog)
 
-# test data
+# test data: the config files shared by all implementations (test-data in the repository root), and the C++ specific
+# data (expected outputs of the builder)
 add_custom_command(
 	TARGET test_run
 	POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/../test-data $<TARGET_FILE_DIR:test_run>/data/test
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/data/test $<TARGET_FILE_DIR:test_run>/data/test
 )
 

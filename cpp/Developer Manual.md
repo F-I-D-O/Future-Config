@@ -7,6 +7,8 @@ All **unit tests** can be executed by running ctest. The unit tests include:
 - C++ tests: these can be also executed by running the `test_run` target
 - CMake tests
 
+The config files used by the C++ tests are in the [`test-data`](../test-data) directory in the repository root, as they are shared with the other implementations. Only the C++ specific test data (the expected outputs of the builder) are in [`data/test`](data/test). Both are copied to the `data/test` directory next to the `test_run` executable.
+
 ## Static analysis
 Two checks run when the `test_run` target is built, and a finding is a build error. Both use the LLVM tools:
 
