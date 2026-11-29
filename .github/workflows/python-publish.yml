@@ -1,0 +1,64 @@
+name: Publish Python package
+
+# Runs when a tag like python-v2.0.0 is pushed. The C++ releases use the plain v* tags.
+on:
+  push:
+    tags:
+      - "python-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: false
+
+      - name: Check that the tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          package_version="$(uv version --short)"
+          if [ "$TAG" != "python-v$package_version" ]; then
+            echo "::error::Tag $TAG does not match the version $package_version in python/pyproject.toml"
+            exit 1
+          fi
+
+      - name: Run tests
+        run: uv run --python 3.13 --group test pytest
+
+      - name: Build the sdist and the wheel
+        run: uv build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-dist
+          path: python/dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/fconfig/
+    permissions:
+      # required for the PyPI trusted publishing
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
