@@ -24,8 +24,8 @@ temp/
 # python
 *.pyc
 /python/.idea/
-/python/fconfig.egg-info/
-/python/fconfig/__pycache__/
+__pycache__/
+.pytest_cache/
 /test-project-gradle/.nb-gradle/
 /test-project-gradle/build/
 /gradle-plugin/.nb-gradle/

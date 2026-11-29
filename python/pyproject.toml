@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fconfig"
+version = "2.0.0"
+description = "Python implementation of the Future Config configuration system"
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE.txt"]
+authors = [{ name = "F.I.D.O.", email = "david.fido.fiedler@gmail.com" }]
+dependencies = ["py-yaml12>=0.2.1", "Jinja2>=3.1"]
+
+[project.urls]
+Repository = "https://github.com/F-I-D-O/Future-Config/"
+
+[project.scripts]
+fconfig_builder = "fconfig.builder_runner:main"
+
+[dependency-groups]
+test = ["pytest>=8.3"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fconfig"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
