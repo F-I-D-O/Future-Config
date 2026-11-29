@@ -12,6 +12,7 @@ from fconfig.common import (
     DependencyConfigDefinition,
 )
 from fconfig.config_object import ConfigObject
+from fconfig.configuration import LoadOptions, load
 from fconfig.errors import ConfigError
 from fconfig.loading import load_config, load_config_for_builder
 from fconfig.resolver import add_prefix_to_variables
@@ -27,6 +28,17 @@ HIERARCHY_YAML = "{key: 1, object: {inner_object: {inner_key: 2}, scalar: 3}}"
 
 def get_network(config: ConfigObject) -> ConfigObject:
     return config.get_object("server").get_object("network")
+
+
+class BindingTestConfig:
+    """Config class for the binding test master config."""
+
+    def __init__(self, config_object: ConfigObject) -> None:
+        network = get_network(config_object)
+        self.root_port = config_object.get("port", int)
+        self.network_port = network.get("port", int)
+        self.network_timeout = network.get("timeout", int)
+        self.network_secure = network.get("secure", bool)
 
 
 def load_with_master_config(*config_definitions: ConfigDefinitionBase) -> ConfigObject:
@@ -136,6 +148,21 @@ def test_local_config_bound_before_master_config_throws():
         load_config([ConfigDefinition(LOCAL_CONFIG_PATH, ConfigType.LOCAL, "server.network")])
 
 
+def test_load_options_local_config_bind_path():
+    config = load(
+        BindingTestConfig,
+        LoadOptions(
+            config_definitions=[ConfigDefinition(MASTER_CONFIG_PATH)],
+            local_config_path=LOCAL_CONFIG_PATH,
+            local_config_bind_path="server.network",
+        ),
+    )
+
+    assert config.network_timeout == 30
+    assert config.network_port == 80
+    assert config.root_port == 1
+
+
 # command line
 
 
@@ -183,6 +210,35 @@ def test_command_line_bound_to_missing_object_throws():
         load_with_master_config(
             CommandLineConfigDefinition(["program_name", "--timeout", "20"], bind_path="server.missing")
         )
+
+
+def test_load_options_command_line_bind_path():
+    config = load(
+        BindingTestConfig,
+        LoadOptions(
+            config_definitions=[ConfigDefinition(MASTER_CONFIG_PATH)],
+            command_line_arguments=["program_name", "--port", "5", "--secure"],
+            command_line_bind_path="server.network",
+        ),
+    )
+
+    assert config.network_port == 5
+    assert config.network_secure is True
+    assert config.root_port == 1
+
+
+def test_local_config_and_command_line_bound_to_different_objects():
+    config = load(
+        BindingTestConfig,
+        LoadOptions(
+            config_definitions=[ConfigDefinition(MASTER_CONFIG_PATH)],
+            local_config_path=LOCAL_CONFIG_PATH,
+            local_config_bind_path="server.network",
+            command_line_arguments=["program_name", "--name", "other"],
+        ),
+    )
+
+    assert config.network_timeout == 30
 
 
 # dependency configs

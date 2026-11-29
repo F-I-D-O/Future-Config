@@ -6,6 +6,8 @@ import pytest
 
 from common import TEST_DATA_DIR
 from fconfig.common import CommandLineConfigDefinition, ConfigDefinition, ConfigDefinitionBase, ConfigLogLevel, ConfigType
+from fconfig.config_object import ConfigObject
+from fconfig.configuration import LoadOptions, load
 from fconfig.errors import ConfigError
 from fconfig.loading import load_config
 
@@ -55,6 +57,13 @@ EXPECTED_CHAIN = """\
 │   └── port: 8080            [1]
 └── tags: [a, b]              [1]
 """
+
+
+class AnyConfig:
+    """Config class that accepts any config."""
+
+    def __init__(self, config_object: ConfigObject) -> None:
+        pass
 
 
 @pytest.fixture
@@ -157,6 +166,27 @@ def test_level_from_command_line_has_priority(config_log):
     none_arguments = ["program_name", "--fconfig_log", "none", "--port", "5"]
     load_config(get_config_definitions(none_arguments), ConfigLogLevel.CHAIN)
     assert get_log(config_log) == ""
+
+
+def test_level_from_load_options(config_log):
+    load(
+        AnyConfig,
+        LoadOptions(config_definitions=get_config_definitions(PORT_ARGUMENTS), config_log_level=ConfigLogLevel.VALUES),
+    )
+
+    assert get_log(config_log) == get_expected_sources() + VALUES_HEADER + EXPECTED_VALUES
+
+
+def test_level_from_command_line_in_load_options(config_log):
+    load(
+        AnyConfig,
+        LoadOptions(
+            config_definitions=[ConfigDefinition(MASTER_CONFIG_PATH)],
+            command_line_arguments=["program_name", "--fconfig_log", "sources"],
+        ),
+    )
+
+    assert get_log(config_log) == SOURCES_HEADER + f"[1] main          {MASTER_CONFIG_PATH}\n[2] command line\n"
 
 
 def test_invalid_level_on_command_line_throws(config_log):
