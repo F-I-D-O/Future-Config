@@ -91,7 +91,7 @@ The C++ implementation of Future Config requires C++20 support. The library is a
 		auto config = load<<Your_project>_config>(local_config_path);
 	```
 
-For more details, see the [C++ documentation](cpp/Manual.md).
+For the development and testing of the C++ implementation, see the [C++ developer manual](cpp/Developer%20Manual.md).
 
 
 
