@@ -11,8 +11,11 @@ The main features of Future Config are:
 - **Config Class Generation**: Future Config generates config classes representing the config file structure. This allows for reliable and type-safe access to the config properties. The classes are generated automatically, no manual work is needed.
 - **Config Hierarchy**: Future Config is designed to support the configuration of whole project dependency chains. This means that a *project B* depending on a *project A* can specify some configuration for *project A* in its own config file. Moreover, the user can then use a single config file for the whole project chain.
 - **String Variables**: Future Config supports string variables/placeholders in the config file. This allows for the reuse of values and the composition of more complex values.
+- **Typed Values**: The config values are strings, integers, floating point numbers, booleans, or [paths](#paths). The [types are determined by the default config](#the-master-config-determines-the-types), so a value of a wrong type in a user config is reported when the config is loaded.
+- **Command Line Overrides**: Any config property can be overridden by a [command line argument](#command-line).
+- **Config Logging**: Future Config can [log](#config-logging) where each config value comes from.
 
-Note that Future Config is still not fully implemented. The following table shows the current status of the implementation in different programming languages.
+The C++ and Python implementations provide all these features. The Java implementation is older and provides only some of them. The following table shows the current status of the implementation in different programming languages.
 
 | Feature | C++ | Python | Java |
 |---------|-----|--------|------|
@@ -21,8 +24,10 @@ Note that Future Config is still not fully implemented. The following table show
 | Config Class Generation | yes | yes | yes |
 | Config Hierarchy | yes | yes | yes |
 | String Variables | yes | yes | yes |
+| Typed Values | yes | yes | yes, without the path type |
+| Command Line Overrides | yes | yes | no |
+| Config Logging (origin of the values) | yes | yes | no |
 | Documentation | yes | yes | no |
-| Loading config from program arguments | yes | yes | no |
 
 The C++ and Python implementations are aligned: the same config files give the same configuration in both languages. The few exceptions are listed in the [Python documentation](python/README.md#differences-from-the-c-implementation). The Java implementation still uses the [legacy config file syntax](#legacy-config-file-syntax-java).
 
