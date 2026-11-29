@@ -1,13 +1,16 @@
 """Counterpart of `cpp/test/object_array_test.cpp`."""
 
 import copy
+from pathlib import Path
 
 import pytest
 
 from common import compare_config_objects, get_error, get_typed_property, parse_yaml
+from fconfig.common import CommandLineConfigDefinition, ConfigDefinition, ConfigDefinitionBase, ConfigType
 from fconfig.config_object import ConfigObject
 from fconfig.config_typing import check_master_types, convert_types, process_variables
 from fconfig.errors import ConfigError
+from fconfig.loading import load_config, load_config_for_builder
 from fconfig.merger import merge
 
 
@@ -207,3 +210,150 @@ def test_later_array_replaces_the_whole_array():
     merged = merge(base, overriding)
 
     compare_config_objects(parse_yaml("{items: [{a: 9}], other: 1}"), merged)
+
+
+# whole loading
+
+ZOO_MASTER_YAML = """\
+name: zoo
+base_legs: 4
+animals:
+  - animal: bear
+    legs: "${base_legs}"
+    label: ${name}-bear
+    photo: ./bear.png
+  - animal: chicken
+    legs: 2
+    label: ${name}-chicken
+    photo: ./chicken.png
+"""
+
+
+def write_config(directory: Path, file_name: str, content: str) -> Path:
+    path = directory / file_name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def load(directory: Path, master_yaml: str, local_yaml: str = "", arguments: list[str] | None = None) -> ConfigObject:
+    """Loads the master config, the local config (if not empty), and the command line arguments (if given)."""
+    config_definitions: list[ConfigDefinitionBase] = [
+        ConfigDefinition(write_config(directory, "master.yaml", master_yaml))
+    ]
+    if local_yaml:
+        config_definitions.append(
+            ConfigDefinition(write_config(directory, "local/local.yaml", local_yaml), ConfigType.LOCAL)
+        )
+    if arguments:
+        config_definitions.append(CommandLineConfigDefinition(["program_name", *arguments]))
+    return load_config(config_definitions)
+
+
+def test_loading_master_only(tmp_path: Path):
+    config = load(tmp_path, ZOO_MASTER_YAML)
+
+    animals = config.get_object_array("animals")
+    assert len(animals) == 2
+    # the variables in the items are resolved, and the type is determined from the resolved value
+    assert animals[0].get("legs", int) == 4
+    assert animals[0].get("label", str) == "zoo-bear"
+    assert animals[1].get("label", str) == "zoo-chicken"
+    # the relative paths in the items are made absolute
+    assert animals[0].get("photo", Path) == tmp_path.resolve() / "bear.png"
+
+
+def test_loading_local_array_replaces_master_array(tmp_path: Path):
+    config = load(
+        tmp_path,
+        ZOO_MASTER_YAML,
+        "name: local_zoo\n"
+        "animals:\n"
+        "  - animal: 8\n"
+        '    legs: "${base_legs}"\n'
+        "    label: ${name}-spider\n"
+        "    photo: spider.png\n",
+    )
+
+    animals = config.get_object_array("animals")
+    assert len(animals) == 1
+    # the values are converted to the types of the first item in the master config
+    assert animals[0].get("animal", str) == "8"
+    assert animals[0].get("legs", int) == 4
+    assert animals[0].get("label", str) == "local_zoo-spider"
+    assert animals[0].get("photo", Path) == tmp_path.resolve() / "local" / "spider.png"
+
+
+def test_loading_local_item_with_missing_key_throws(tmp_path: Path):
+    message = get_error(load, tmp_path, ZOO_MASTER_YAML, "animals:\n  - animal: spider\n    legs: 8\n    label: x\n")
+
+    assert "'animals[0]'" in message
+    assert "'photo'" in message
+    assert "local.yaml" in message
+
+
+def test_loading_local_item_with_wrong_type_throws(tmp_path: Path):
+    item_end = "    label: x\n    photo: ./x.png\n"
+
+    message = get_error(load, tmp_path, ZOO_MASTER_YAML, "animals:\n  - animal: spider\n    legs: many\n" + item_end)
+    assert "'animals[0].legs'" in message
+
+    # the value with a variable is converted after the variable is resolved
+    message = get_error(
+        load, tmp_path, ZOO_MASTER_YAML, 'animals:\n  - animal: spider\n    legs: "${name}"\n' + item_end
+    )
+    assert "'animals[0].legs'" in message
+
+    for local_yaml in ["animals: [1, 2]\n", "animals: text\n"]:
+        with pytest.raises(ConfigError):
+            load(tmp_path, ZOO_MASTER_YAML, local_yaml)
+
+
+def test_loading_keys_in_items_are_not_command_line_arguments(tmp_path: Path):
+    master_yaml = "legs: 1\nanimals:\n  - animal: bear\n    legs: 4\n"
+
+    # the key in the items does not make the key in the root object ambiguous
+    config = load(tmp_path, master_yaml, arguments=["--legs", "5"])
+    assert config.get("legs", int) == 5
+    assert get_item(config, "animals", 0).get("legs", int) == 4
+
+    # the keys that are only in the items are unknown arguments
+    with pytest.raises(ConfigError):
+        load(tmp_path, master_yaml, arguments=["--animal", "wolf"])
+
+    # an array of objects cannot be set from the command line
+    with pytest.raises(ConfigError):
+        load(tmp_path, master_yaml, arguments=["--animals", "wolf"])
+
+
+def test_loading_dependency_variables_in_items_follow_bind_path(tmp_path: Path):
+    config = load_config([
+        ConfigDefinition(
+            write_config(
+                tmp_path, "dependency.yaml", 'name: lib\nitems:\n  - label: ${name}-1\n    tags: ["${name}", fixed]\n'
+            ),
+            ConfigType.DEPENDENCY,
+            "libraries.dep",
+        ),
+        ConfigDefinition(write_config(tmp_path, "master.yaml", "name: app\nlibraries:\n  dep:\n    name: client\n")),
+    ])
+
+    item = get_item(config.get_object("libraries").get_object("dep"), "items", 0)
+    assert item.get("label", str) == "client-1"
+    assert item.get_array("tags", str) == ["client", "fixed"]
+
+
+def test_loading_builder_config(tmp_path: Path):
+    config = load_config_for_builder([ConfigDefinition(write_config(tmp_path, "master.yaml", ZOO_MASTER_YAML))])
+
+    animals = config.get_object_array("animals")
+    assert len(animals) == 2
+    assert animals[0].get("legs", int) == 4
+    assert animals[0].get("label", str) == "zoo-bear"
+
+
+def test_loading_master_items_with_different_structure_throw(tmp_path: Path):
+    with pytest.raises(ConfigError):
+        load(tmp_path, "animals:\n  - animal: bear\n    legs: 4\n  - animal: snake\n")
+    with pytest.raises(ConfigError):
+        load(tmp_path, 'n: x\np: 1\nitems:\n  - a: "${p}"\n  - a: "${n}"\n')

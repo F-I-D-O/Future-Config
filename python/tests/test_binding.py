@@ -2,12 +2,36 @@
 
 import pytest
 
-from common import compare_config_objects, parse_yaml
+from common import TEST_DATA_DIR, compare_config_objects, parse_yaml
 from fconfig.binding import bind_config, get_bound_object, rebase_variables
+from fconfig.common import (
+    CommandLineConfigDefinition,
+    ConfigDefinition,
+    ConfigDefinitionBase,
+    ConfigType,
+    DependencyConfigDefinition,
+)
+from fconfig.config_object import ConfigObject
 from fconfig.errors import ConfigError
+from fconfig.loading import load_config, load_config_for_builder
 from fconfig.resolver import add_prefix_to_variables
 
+BINDING_DATA_DIR = TEST_DATA_DIR / "binding"
+MASTER_CONFIG_PATH = BINDING_DATA_DIR / "master.yaml"
+LOCAL_CONFIG_PATH = BINDING_DATA_DIR / "network_local.yaml"
+DEPENDENCY_CONFIG_PATH = BINDING_DATA_DIR / "dependency.yaml"
+DEPENDENCY_WITH_VARIABLES_CONFIG_PATH = BINDING_DATA_DIR / "dependency_with_variables.yaml"
+
 HIERARCHY_YAML = "{key: 1, object: {inner_object: {inner_key: 2}, scalar: 3}}"
+
+
+def get_network(config: ConfigObject) -> ConfigObject:
+    return config.get_object("server").get_object("network")
+
+
+def load_with_master_config(*config_definitions: ConfigDefinitionBase) -> ConfigObject:
+    return load_config([ConfigDefinition(MASTER_CONFIG_PATH), *config_definitions])
+
 
 # bind_config
 
@@ -65,6 +89,124 @@ def test_get_bound_object_scalar_in_path_throws(bind_path: str):
         get_bound_object(parse_yaml(HIERARCHY_YAML), bind_path, "test source")
 
 
+def test_main_config_cannot_be_bound():
+    with pytest.raises(ConfigError):
+        ConfigDefinition(MASTER_CONFIG_PATH, ConfigType.MAIN, "server")
+
+
+def test_config_definition_with_missing_file_throws():
+    with pytest.raises(ConfigError, match="Configuration file does not exist"):
+        ConfigDefinition(BINDING_DATA_DIR / "missing.yaml")
+
+
+# local config files
+
+
+def test_local_config_bound_to_object():
+    config = load_with_master_config(ConfigDefinition(LOCAL_CONFIG_PATH, ConfigType.LOCAL, "server.network"))
+
+    # only the bound object is changed
+    network = get_network(config)
+    assert network.get("timeout", int) == 30
+    assert network.get("port", int) == 80
+    assert config.get("port", int) == 1
+    assert config.get_object("server").get("port", int) == 8080
+    assert "timeout" not in config
+
+    # variables in the bound config are resolved from the root object
+    assert network.get("label", str) == "app-local"
+
+
+def test_local_config_bound_to_root_by_default():
+    config = load_with_master_config(ConfigDefinition(LOCAL_CONFIG_PATH, ConfigType.LOCAL))
+
+    # the content of the local config is placed to the root object, the network object is unchanged
+    assert config.get("timeout", int) == 30
+    assert get_network(config).get("timeout", int) == 10
+
+
+@pytest.mark.parametrize("bind_path", ["missing", "server.missing", "server.network.timeout", "network"])
+def test_local_config_bound_to_missing_object_throws(bind_path: str):
+    with pytest.raises(ConfigError):
+        load_with_master_config(ConfigDefinition(LOCAL_CONFIG_PATH, ConfigType.LOCAL, bind_path))
+
+
+def test_local_config_bound_before_master_config_throws():
+    with pytest.raises(ConfigError):
+        load_config([ConfigDefinition(LOCAL_CONFIG_PATH, ConfigType.LOCAL, "server.network")])
+
+
+# command line
+
+
+def test_command_line_bound_to_object():
+    config = load_with_master_config(
+        CommandLineConfigDefinition(["program_name", "--port", "5", "--secure"], bind_path="server.network")
+    )
+
+    # the port key is only unique in the bound object
+    network = get_network(config)
+    assert network.get("port", int) == 5
+    assert network.get("secure", bool) is True
+    assert config.get("port", int) == 1
+    assert config.get_object("server").get("port", int) == 8080
+
+
+# port is present multiple times in both the root object and the server object
+@pytest.mark.parametrize("bind_path", ["", "server"])
+def test_command_line_ambiguous_key_in_bound_object_throws(bind_path: str):
+    with pytest.raises(ConfigError):
+        load_with_master_config(CommandLineConfigDefinition(["program_name", "--port", "5"], bind_path=bind_path))
+
+
+def test_command_line_key_outside_bound_object_throws():
+    # name is a key in the root object, but not in the bound object
+    with pytest.raises(ConfigError):
+        load_with_master_config(
+            CommandLineConfigDefinition(["program_name", "--name", "other"], bind_path="server.network")
+        )
+
+
+def test_command_line_allowed_arguments_in_bound_object():
+    config = load_with_master_config(
+        CommandLineConfigDefinition(
+            ["program_name", "--name", "other", "--timeout", "20"], ["name"], "server.network"
+        )
+    )
+
+    assert get_network(config).get("timeout", int) == 20
+    assert config.get("name", str) == "app"
+
+
+def test_command_line_bound_to_missing_object_throws():
+    with pytest.raises(ConfigError):
+        load_with_master_config(
+            CommandLineConfigDefinition(["program_name", "--timeout", "20"], bind_path="server.missing")
+        )
+
+
+# dependency configs
+
+
+def test_dependency_config_bound_to_key_in_main_config():
+    config = load_config_for_builder([
+        DependencyConfigDefinition(DEPENDENCY_CONFIG_PATH, "parent_config", "dependency"),
+        ConfigDefinition(BINDING_DATA_DIR / "main_with_dependency.yaml"),
+    ])
+
+    # the dependency config is placed to the bound object, where it is merged with the main config
+    expected = parse_yaml("{main_var: 1, parent_config: {var: dependency_var, extra: main_value}}")
+    compare_config_objects(expected, config)
+
+
+def test_dependency_config_bound_to_nested_object():
+    config = load_config_for_builder([
+        DependencyConfigDefinition(DEPENDENCY_CONFIG_PATH, "libraries.parent_config", "dependency")
+    ])
+
+    compare_config_objects(parse_yaml("{libraries: {parent_config: {var: dependency_var}}}"), config)
+
+
 # variables in dependency configs
 
 
@@ -100,3 +242,51 @@ def test_rebase_variables_to_root():
     rebase_variables(config, "")
 
     compare_config_objects(parse_yaml('{name: lib, label: "${name}-label"}'), config)
+
+
+@pytest.mark.parametrize("bind_path", ["dep", "libraries.dep"])
+def test_dependency_variables_follow_bind_path(bind_path: str):
+    config = load_config([
+        ConfigDefinition(DEPENDENCY_WITH_VARIABLES_CONFIG_PATH, ConfigType.DEPENDENCY, bind_path)
+    ])
+
+    # the variables refer to the values of the dependency config
+    dependency = get_bound_object(config, bind_path, "test")
+    assert dependency.get("label", str) == "lib-label"
+    files = dependency.get_object("files")
+    assert files.get("log", str) == "lib.log"
+    assert files.get("description", str) == "lib writes to lib.log"
+    assert dependency.get_array("tags", str) == ["lib", "fixed"]
+
+
+def test_dependency_variables_bound_to_root_are_unchanged():
+    config = load_config([ConfigDefinition(DEPENDENCY_WITH_VARIABLES_CONFIG_PATH, ConfigType.DEPENDENCY)])
+
+    assert config.get("label", str) == "lib-label"
+    assert config.get_object("files").get("description", str) == "lib writes to lib.log"
+
+
+def test_dependency_variables_use_values_overridden_by_main_config():
+    config = load_config([
+        ConfigDefinition(DEPENDENCY_WITH_VARIABLES_CONFIG_PATH, ConfigType.DEPENDENCY, "dep"),
+        ConfigDefinition(BINDING_DATA_DIR / "main_with_dependency_variables.yaml"),
+    ])
+
+    # The main config has its own `name` in the root object, and it overrides the `name` of the dependency. The
+    # variables of the dependency refer to the latter.
+    assert config.get("name", str) == "app"
+    dependency = config.get_object("dep")
+    assert dependency.get("label", str) == "client-label"
+    assert dependency.get_object("files").get("description", str) == "client writes to client.log"
+
+
+def test_dependency_variables_follow_bind_path_in_builder():
+    config = load_config_for_builder([
+        DependencyConfigDefinition(DEPENDENCY_WITH_VARIABLES_CONFIG_PATH, "libraries.dep", "dependency")
+    ])
+
+    expected = parse_yaml(
+        "{libraries: {dep: {name: lib, label: lib-label, tags: [lib, fixed], "
+        "files: {log: lib.log, description: lib writes to lib.log}}}}"
+    )
+    compare_config_objects(expected, config)

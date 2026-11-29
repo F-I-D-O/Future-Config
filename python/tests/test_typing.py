@@ -13,6 +13,8 @@ from common import (
     get_typed_value,
     parse_yaml,
 )
+from fconfig.common import CommandLineConfigDefinition, ConfigDefinition, ConfigDefinitionBase, ConfigType
+from fconfig.config_object import ConfigObject
 from fconfig.config_typing import (
     check_master_types,
     convert_types,
@@ -21,6 +23,7 @@ from fconfig.config_typing import (
     process_variables,
 )
 from fconfig.errors import ConfigError
+from fconfig.loading import load_config, load_config_for_builder
 
 # types of the values in YAML
 
@@ -587,3 +590,250 @@ def test_variables_are_replaced_by_text_of_typed_values():
     assert get_typed_property(config, "text") == "string 42-1.5-true"
     # without a type reference, the type is determined from the resolved value
     assert get_typed_property(config, "copy") == "float 1.5"
+
+
+# whole config loading
+
+
+def write_config(directory: Path, file_name: str, content: str) -> Path:
+    path = directory / file_name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def load(directory: Path, local_yaml: str = "", arguments: list[str] | None = None) -> ConfigObject:
+    """Loads the master config, the local config (if not empty), and the command line arguments (if given)."""
+    config_definitions: list[ConfigDefinitionBase] = [
+        ConfigDefinition(write_config(directory, "master.yaml", MASTER_YAML))
+    ]
+    if local_yaml:
+        config_definitions.append(ConfigDefinition(write_config(directory, "local.yaml", local_yaml), ConfigType.LOCAL))
+    if arguments:
+        config_definitions.append(CommandLineConfigDefinition(["program_name", *arguments]))
+    return load_config(config_definitions)
+
+
+@pytest.mark.parametrize("content", ["", "# only a comment\n", "{}"])
+def test_loading_empty_master_config_throws(tmp_path: Path, content: str):
+    # an empty file, a file with comments only, and an empty map
+    config_definition = ConfigDefinition(write_config(tmp_path, "empty.yaml", content))
+
+    with pytest.raises(ConfigError):
+        load_config([config_definition])
+    with pytest.raises(ConfigError):
+        load_config_for_builder([config_definition])
+
+
+def test_loading_empty_dependency_config_throws(tmp_path: Path):
+    config_definitions = [
+        ConfigDefinition(write_config(tmp_path, "master.yaml", "{key: 1}")),
+        ConfigDefinition(write_config(tmp_path, "dependency.yaml", "{}"), ConfigType.DEPENDENCY, "dependency"),
+    ]
+
+    with pytest.raises(ConfigError):
+        load_config(config_definitions)
+
+
+def test_loading_master_only(tmp_path: Path):
+    config = load(tmp_path)
+
+    assert get_typed_property(config, "port") == "int 8080"
+    assert get_typed_property(config, "port_copy") == "int 8080"
+    assert get_typed_property(config, "url") == "string http://localhost:8080"
+    assert get_typed_property(config, "ratio") == "float 1.5"
+    assert get_typed_property(config, "debug") == "bool false"
+
+
+def test_loading_local_config_values_are_converted(tmp_path: Path):
+    config = load(tmp_path, "name: 123\nratio: 2\ntags: [1, true]\nextra: 5\nserver:\n  timeout: 30\n")
+
+    assert get_typed_property(config, "name") == "string 123"
+    assert get_typed_property(config, "ratio") == "float 2.0"
+    assert config.get_array("tags", str) == ["1", "true"]
+    assert get_typed_property(config, "extra") == "int 5"
+    assert get_typed_property(config.get_object("server"), "timeout") == "int 30"
+
+
+def test_loading_local_config_wrong_type_throws(tmp_path: Path):
+    message = get_error(load, tmp_path, "port: abc\n")
+
+    assert "'port'" in message
+    assert "local.yaml" in message
+
+    for local_yaml in ["debug: 1\n", "server: 5\n", "limits: [a]\n"]:
+        with pytest.raises(ConfigError):
+            load(tmp_path, local_yaml)
+
+
+def test_loading_local_config_variables_are_converted(tmp_path: Path):
+    # the variables in the overriding values are resolved and converted to the type of the property
+    config = load(tmp_path, 'server:\n  timeout: "${port}"\nname: "${port}"\nport: 9000\n')
+
+    assert get_typed_property(config.get_object("server"), "timeout") == "int 9000"
+    assert get_typed_property(config, "name") == "string 9000"
+    assert get_typed_property(config, "port_copy") == "int 9000"
+
+
+def test_loading_local_config_variable_with_wrong_type_throws(tmp_path: Path):
+    message = get_error(load, tmp_path, 'debug: "${name}"\n')
+
+    assert "'debug'" in message
+    assert "variable" in message
+
+
+def test_loading_command_line_values_are_converted(tmp_path: Path):
+    config = load(
+        tmp_path, arguments=["--name", "123", "--port", "9000", "--ratio", "2", "--debug", "--timeout", "5"]
+    )
+
+    # the value for a string property is not changed
+    assert get_typed_property(config, "name") == "string 123"
+    assert get_typed_property(config, "port") == "int 9000"
+    assert get_typed_property(config, "ratio") == "float 2.0"
+    assert get_typed_property(config, "debug") == "bool true"
+    assert get_typed_property(config.get_object("server"), "timeout") == "int 5"
+
+
+def test_loading_command_line_string_value_is_kept_as_written(tmp_path: Path):
+    assert get_typed_property(load(tmp_path, arguments=["--name", "1.50"]), "name") == "string 1.50"
+    assert get_typed_property(load(tmp_path, arguments=["--name", "True"]), "name") == "string True"
+    assert get_typed_property(load(tmp_path, arguments=["--name", "0x1F"]), "name") == "string 0x1F"
+    server = load(tmp_path, arguments=["--host", "10"]).get_object("server")
+    assert get_typed_property(server, "host") == "string 10"
+
+
+def test_loading_command_line_wrong_type_throws(tmp_path: Path):
+    message = get_error(load, tmp_path, "", ["--port", "abc"])
+
+    assert "'port'" in message
+    assert "command line" in message
+
+    for arguments in [
+        ["--port", "1.5"],
+        ["--debug", "1"],
+        ["--ratio", "abc"],
+        # switch for a property that is not boolean
+        ["--port"],
+        ["--name"],
+    ]:
+        with pytest.raises(ConfigError):
+            load(tmp_path, arguments=arguments)
+
+
+def test_loading_command_line_value_for_property_with_variable(tmp_path: Path):
+    # the type of the properties with variables is determined from the resolved master config
+    assert get_typed_property(load(tmp_path, arguments=["--port_copy", "7"]), "port_copy") == "int 7"
+    assert get_typed_property(load(tmp_path, arguments=["--url", "7"]), "url") == "string 7"
+    with pytest.raises(ConfigError):
+        load(tmp_path, arguments=["--port_copy", "abc"])
+
+
+def test_loading_command_line_before_master_config_throws():
+    with pytest.raises(ConfigError):
+        load_config([CommandLineConfigDefinition(["program_name", "--port", "5"])])
+
+
+def test_loading_without_config_definitions_throws():
+    with pytest.raises(ConfigError):
+        load_config([])
+    with pytest.raises(ConfigError):
+        load_config_for_builder([])
+
+
+def test_loading_path_values_from_other_sources(tmp_path: Path):
+    config = load_config([
+        ConfigDefinition(write_config(tmp_path, "master.yaml", "out_dir: /opt/out\nin_dir: /opt/in\nname: app\n")),
+        ConfigDefinition(write_config(tmp_path, "local.yaml", "out_dir: /srv/results\n"), ConfigType.LOCAL),
+        CommandLineConfigDefinition(["program_name", "--in_dir", "/srv/my input", "--name", "./x"]),
+    ])
+
+    assert get_typed_property(config, "out_dir") == "path /srv/results"
+    assert get_typed_property(config, "in_dir") == "path /srv/my input"
+    # a path given for a string property is a string
+    assert get_typed_property(config, "name") == "string ./x"
+
+
+def test_loading_relative_paths_are_relative_to_their_source(tmp_path: Path):
+    master_directory = tmp_path.resolve()
+    local_directory = master_directory / "local"
+
+    config = load_config([
+        ConfigDefinition(write_config(
+            tmp_path,
+            "master.yaml",
+            "master_dir: ./master\nlocal_dir: ./master\ncli_dir: ./master\nabsolute: /opt/app\nfiles: [./a.txt]\n"
+            "data_dir: ./data\nfrom_variable: ${data_dir}/out\nlocal_from_variable: ./x\n",
+        )),
+        # a bare path, and a path with a variable from the master config
+        ConfigDefinition(
+            write_config(
+                tmp_path,
+                "local/local.yaml",
+                "local_dir: results\nfiles: [b.txt, ../c.txt]\nlocal_from_variable: ${data_dir}/y\n",
+            ),
+            ConfigType.LOCAL,
+        ),
+        CommandLineConfigDefinition(["program_name", "--cli_dir", "cli_results", "--absolute", "/srv/app"]),
+    ])
+
+    assert config.get("master_dir", Path) == master_directory / "master"
+    assert config.get("local_dir", Path) == local_directory / "results"
+    assert config.get("cli_dir", Path) == Path.cwd() / "cli_results"
+    assert config.get("absolute", Path) == Path("/srv/app")
+    assert config.get_array("files", Path) == [local_directory / "b.txt", master_directory / "c.txt"]
+
+    # the variable holds a path that was made absolute in the master config
+    assert config.get("from_variable", Path) == master_directory / "data" / "out"
+    assert config.get("local_from_variable", Path) == master_directory / "data" / "y"
+
+
+def test_loading_relative_path_after_variable_substitution_throws(tmp_path: Path):
+    config_definition = ConfigDefinition(write_config(tmp_path, "master.yaml", "name: app\nout_dir: !path ${name}/out\n"))
+
+    message = get_error(load_config, [config_definition])
+
+    assert "'out_dir'" in message
+    assert "app/out" in message
+
+
+def test_loading_later_master_config_is_converted(tmp_path: Path):
+    config_definitions = [
+        ConfigDefinition(write_config(tmp_path, "master.yaml", MASTER_YAML)),
+        ConfigDefinition(write_config(tmp_path, "master_2.yaml", "ratio: 3\nnew: 1\n")),
+    ]
+
+    config = load_config(config_definitions)
+
+    assert get_typed_property(config, "ratio") == "float 3.0"
+    assert get_typed_property(config, "new") == "int 1"
+
+    # the types are determined by the first master config
+    config_definitions.append(ConfigDefinition(write_config(tmp_path, "master_3.yaml", "port: abc\n")))
+    with pytest.raises(ConfigError):
+        load_config(config_definitions)
+
+
+def test_loading_master_array_with_different_types_throws(tmp_path: Path):
+    with pytest.raises(ConfigError):
+        load_config([ConfigDefinition(write_config(tmp_path, "master.yaml", "array: [1, two]\n"))])
+
+
+def test_loading_parse_error_contains_number_and_path_of_the_source(tmp_path: Path):
+    config_definitions = [
+        ConfigDefinition(write_config(tmp_path, "master.yaml", MASTER_YAML)),
+        ConfigDefinition(write_config(tmp_path, "local.yaml", "port: [1, 2\n"), ConfigType.LOCAL),
+    ]
+
+    message = get_error(load_config, config_definitions)
+
+    assert "Failed to parse the 2. configuration" in message
+    assert "local.yaml" in message
+
+
+def test_loading_builder_config_has_resolved_variables(tmp_path: Path):
+    config = load_config_for_builder([ConfigDefinition(write_config(tmp_path, "master.yaml", MASTER_YAML))])
+
+    # the types of the generated config class members are determined from the resolved values
+    assert get_typed_property(config, "port_copy") == "int 8080"
+    assert get_typed_property(config, "url") == "string http://localhost:8080"
