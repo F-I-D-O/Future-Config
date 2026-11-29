@@ -185,7 +185,7 @@ Other differences:
 
 
 # Development
-The tests are in the [`tests`](tests) directory. They are counterparts of the [C++ tests](../cpp/test), and they use the same config files from the [`test-data`](../test-data) directory.
+The tests are in the [`tests`](tests) directory and are run by pytest:
 
 ```bash
 cd python
@@ -193,4 +193,4 @@ pip install -e . --group test
 pytest
 ```
 
-The expected outputs of the builder are in [`tests/data/builder`](tests/data/builder).
+The tests and the test data are described in the [Developer Manual](<Developer Manual.md>).
