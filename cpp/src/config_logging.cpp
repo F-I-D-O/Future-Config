@@ -87,22 +87,6 @@ bool is_object(const config_property_value& property) {
 	return std::holds_alternative<config_object_property_value>(property);
 }
 
-// string representation of a scalar or array value
-std::string get_value_string(const config_property_value& property) {
-	if(std::holds_alternative<Config_scalar>(property)) {
-		return to_string(std::get<Config_scalar>(property));
-	}
-
-	std::string array_string = "[";
-	for(const auto& item: std::get<std::vector<Config_scalar>>(property)) {
-		if(array_string.size() > 1) {
-			array_string += ", ";
-		}
-		array_string += to_string(item);
-	}
-	return array_string + "]";
-}
-
 std::vector<std::string> get_sorted_keys(const Config_object& config) {
 	std::vector<std::string> keys;
 	for(const auto& [key, value]: config) {
@@ -110,6 +94,49 @@ std::vector<std::string> get_sorted_keys(const Config_object& config) {
 	}
 	std::ranges::sort(keys);
 	return keys;
+}
+
+std::string get_value_string(const config_property_value& property);
+
+// string representation of an object in the flow style: {key: value, ...}
+std::string get_object_string(const Config_object& object) {
+	std::string object_string = "{";
+	for(const auto& key: get_sorted_keys(object)) {
+		if(object_string.size() > 1) {
+			object_string += ", ";
+		}
+		object_string += key + ": " + get_value_string(object[key]);
+	}
+	return object_string + "}";
+}
+
+template<typename Item, typename Item_to_string>
+std::string get_array_string(const std::vector<Item>& items, Item_to_string item_to_string) {
+	std::string array_string = "[";
+	for(const auto& item: items) {
+		if(array_string.size() > 1) {
+			array_string += ", ";
+		}
+		array_string += item_to_string(item);
+	}
+	return array_string + "]";
+}
+
+// string representation of a value. Arrays and the objects in arrays are written in the flow style.
+std::string get_value_string(const config_property_value& property) {
+	if(std::holds_alternative<Config_scalar>(property)) {
+		return to_string(std::get<Config_scalar>(property));
+	}
+	if(is_object(property)) {
+		return get_object_string(*std::get<config_object_property_value>(property));
+	}
+	if(std::holds_alternative<std::vector<Config_object>>(property)) {
+		return get_array_string(std::get<std::vector<Config_object>>(property), get_object_string);
+	}
+	return get_array_string(
+		std::get<std::vector<Config_scalar>>(property),
+		[](const Config_scalar& item) { return to_string(item); }
+	);
 }
 
 } // namespace

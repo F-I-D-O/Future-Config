@@ -5,6 +5,7 @@
 #include "common.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -40,6 +41,16 @@ void compare_config_objects(const Config_object& expected, const Config_object& 
 			ASSERT_TRUE(std::holds_alternative<std::vector<Config_scalar>>(actual_value)) << key;
 			ASSERT_EQ(std::get<std::vector<Config_scalar>>(value), std::get<std::vector<Config_scalar>>(actual_value))
 				<< key;
+		}
+
+		else if(std::holds_alternative<std::vector<Config_object>>(value)) {
+			ASSERT_TRUE(std::holds_alternative<std::vector<Config_object>>(actual_value)) << key;
+			const auto& expected_items = std::get<std::vector<Config_object>>(value);
+			const auto& actual_items = std::get<std::vector<Config_object>>(actual_value);
+			ASSERT_EQ(expected_items.size(), actual_items.size()) << key;
+			for(std::size_t i = 0; i < expected_items.size(); ++i) {
+				compare_config_objects(expected_items[i], actual_items[i]);
+			}
 		}
 
 		// object values: we need to compare recursively

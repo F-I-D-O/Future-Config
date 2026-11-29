@@ -82,8 +82,11 @@ Config_object::Config_object(const Config_object& other) {
 		else if(std::holds_alternative<Config_scalar>(value)) {
 			properties.emplace(key, std::get<Config_scalar>(value));
 		}
-		else {
+		else if(std::holds_alternative<std::vector<Config_scalar>>(value)) {
 			properties.emplace(key, std::get<std::vector<Config_scalar>>(value));
+		}
+		else {
+			properties.emplace(key, std::get<std::vector<Config_object>>(value));
 		}
 	}
 }
@@ -96,6 +99,14 @@ Config_object& Config_object::operator=(const Config_object& other) {
 }
 
 
+
+const std::vector<Config_object>& Config_object::get_object_array(const std::string& key) const {
+	const auto& property = properties.at(key);
+	if(std::holds_alternative<std::vector<Config_object>>(property)) {
+		return std::get<std::vector<Config_object>>(property);
+	}
+	throw std::runtime_error(format::format("Property {} is not an array of objects", key));
+}
 
 /**
  * Specialization for Config_object property

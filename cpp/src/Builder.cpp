@@ -133,41 +133,31 @@ std::string Builder::get_template_data_for_class(
 				non_array_properties_count++;
 				break;
 			}
-			// case object_array_index:
-			case array_index:
-//			case int_array_index:
-//			case double_array_index:
-//			case bool_array_index:
-			{
-				std::string item_type;
-				bool scalar_item = true;
-
-
-//				// if the array contains objects, generate a class for those objects
-//				if(child_object.index() == object_array_index) {
-//					item_type = "fc::Config_object";
-//					auto class_name = format::format("{}_item", join(child_path, "_"));
-//					class_name[0] = static_cast<char>(std::toupper(class_name.at(0)));
-//					property_data["array_type_name"] = class_name;
-//					scalar_item = false;
-//					get_template_data_for_class(
-//						std::get<std::vector<Config_object>>(child_object)[0],
-//						class_name,
-//						child_path,
-//						template_data
-//					);
-//				}
-//				else {
-					const auto& first_item = std::get<std::vector<Config_scalar>>(child_object)[0];
-					if(std::holds_alternative<std::filesystem::path>(first_item)) {
-						template_data["uses_path"] = true;
-					}
-					item_type = get_scalar_type(first_item).cpp_source_string();
-					property_data["array_type_name"] = item_type;
-//				}
+			case array_index: {
+				const auto& first_item = std::get<std::vector<Config_scalar>>(child_object)[0];
+				if(std::holds_alternative<std::filesystem::path>(first_item)) {
+					template_data["uses_path"] = true;
+				}
+				const std::string item_type = get_scalar_type(first_item).cpp_source_string();
+				property_data["array_type_name"] = item_type;
 				property_data["mode"] = "array";
-				property_data["scalar_item"] = scalar_item;
+				property_data["scalar_item"] = true;
 				property_data["item_type"] = item_type;
+				array_properties_count++;
+				break;
+			}
+			case object_array_index: {
+				// The class for the items is generated from the first item, all items have the same keys and types.
+				// The name of the class contains the whole path, so that it is unique.
+				const auto item_class_name = get_template_data_for_class(
+					std::get<std::vector<Config_object>>(child_object).front(),
+					sanitize_key(format::format("{}_item", join(child_path, "_"))),
+					child_path,
+					template_data
+				);
+				property_data["array_type_name"] = item_class_name;
+				property_data["mode"] = "array";
+				property_data["scalar_item"] = false;
 				array_properties_count++;
 				break;
 			}

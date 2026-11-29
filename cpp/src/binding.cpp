@@ -5,6 +5,9 @@
 #include <vector>
 #include <variant>
 
+#include <filesystem>
+
+#include "Resolver.h"
 #include "future-config/format.h"
 #include "future-config/loading.h"
 #include "future-config/Config_object.h"
@@ -33,7 +36,42 @@ std::vector<std::string> split_bind_path(const std::string& bind_path) {
 	return keys;
 }
 
+void add_prefix_to_variables(Config_scalar& scalar, const std::string& prefix) {
+	if(std::holds_alternative<std::string>(scalar)) {
+		scalar = Resolver::add_prefix_to_variables(std::get<std::string>(scalar), prefix);
+	}
+	else if(std::holds_alternative<std::filesystem::path>(scalar)) {
+		scalar = std::filesystem::path(
+			Resolver::add_prefix_to_variables(std::get<std::filesystem::path>(scalar).string(), prefix)
+		);
+	}
+}
+
 } // namespace
+
+void rebase_variables(Config_object& config, const std::string& bind_path) {
+	if(bind_path.empty()) {
+		return;
+	}
+	for(auto& [key, property]: config) {
+		if(std::holds_alternative<config_object_property_value>(property)) {
+			rebase_variables(*std::get<config_object_property_value>(property), bind_path);
+		}
+		else if(std::holds_alternative<std::vector<Config_object>>(property)) {
+			for(auto& item: std::get<std::vector<Config_object>>(property)) {
+				rebase_variables(item, bind_path);
+			}
+		}
+		else if(std::holds_alternative<std::vector<Config_scalar>>(property)) {
+			for(auto& item: std::get<std::vector<Config_scalar>>(property)) {
+				add_prefix_to_variables(item, bind_path);
+			}
+		}
+		else {
+			add_prefix_to_variables(std::get<Config_scalar>(property), bind_path);
+		}
+	}
+}
 
 const Config_object& get_bound_object(
 	const Config_object& config,

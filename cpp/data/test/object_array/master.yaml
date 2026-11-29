@@ -1,0 +1,8 @@
+name: zoo
+animals:
+  - animal: bear
+    legs: 4
+    label: ${name}-bear
+  - animal: chicken
+    legs: 2
+    label: ${name}-chicken

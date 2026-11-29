@@ -153,19 +153,63 @@ TEST(Builder, test_hyphen_in_key) {
 	check_generated_config(config, TEST_DATA_DIR / "hyphen_in_key.h");
 }
 
-// not supported yet
-// TEST(Builder, test_array_of_objects) {
-// 	Config_object config = parse_yaml(
-// 		R"({array_of_objects:
-// 					[
-// 						{property: "object's 1 property"},
-// 						{property: "object's 2 property"}
-// 					]
-// 				}
-// 		)"
-// 	);
-// 	check_generated_config(config, TEST_DATA_DIR / "array_of_objects.h");
-// }
+TEST(Builder, test_array_of_objects) {
+	Config_object config = parse_yaml(
+		R"({array_of_objects:
+					[
+						{property: "object's 1 property"},
+						{property: "object's 2 property"}
+					]
+				}
+		)"
+	);
+	check_generated_config(config, TEST_DATA_DIR / "array_of_objects.h");
+}
+
+TEST(Builder, test_nested_array_of_objects) {
+	// the item class is named by the whole path, and the items can contain objects and arrays of objects
+	Config_object config = parse_yaml(
+		R"({zoo:
+					{
+						animals:
+						[
+							{legs: 4, cage: {size: 2.5}, keepers: [{name: Jane}]}
+						]
+					}
+				}
+		)"
+	);
+
+	fs::path output_dir = fs::temp_directory_path() / "test_output";
+	std::string root_object_name = "nested_array_of_objects_config";
+	std::unordered_map<std::string, std::tuple<std::string, std::string>> dependency_config_map;
+	Builder builder(config, output_dir, root_object_name, dependency_config_map);
+	builder.build_config();
+
+	std::ifstream actual_file_stream(output_dir / "nested_array_of_objects_config.h");
+	std::string content(std::istreambuf_iterator<char>{actual_file_stream}, {});
+
+	// the order of the members is not defined, so only the parts of the generated classes are checked
+	const auto find = [&content](const std::string& part) {
+		const auto position = content.find(part);
+		EXPECT_NE(position, std::string::npos) << part << "\n" << content;
+		return position;
+	};
+	const auto keepers_item_position = find("struct Zoo_animals_keepers_item {");
+	const auto cage_position = find("struct Cage {");
+	const auto animals_item_position = find("struct Zoo_animals_item {");
+	const auto zoo_position = find("struct Zoo {");
+	find("std::vector<Zoo_animals_keepers_item> keepers;");
+	find("for (const auto& item: config_object.get_object_array(\"keepers\")) {");
+	find("Cage cage;");
+	find("std::vector<Zoo_animals_item> animals;");
+	find("for (const auto& item: config_object.get_object_array(\"animals\")) {");
+
+	// a class is defined before the classes that use it
+	EXPECT_LT(keepers_item_position, animals_item_position);
+	EXPECT_LT(cage_position, animals_item_position);
+	EXPECT_LT(animals_item_position, zoo_position);
+}
 
 TEST(Builder, test_parent_config) {
 	Config_object config = parse_yaml(

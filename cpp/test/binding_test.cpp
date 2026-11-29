@@ -11,6 +11,7 @@
 #include "future-config/configuration.h"
 #include "future-config/loading.h"
 #include "future-config/resources.h"
+#include "Resolver.h"
 #include "./common.h"
 
 namespace fc {
@@ -334,6 +335,90 @@ TEST(Binding, dependency_config_bound_to_nested_object) {
 	const auto config = load_config_for_builder(config_definitions);
 
 	const Config_object expected(parse_yaml("{libraries: {parent_config: {var: dependency_var}}}"));
+	compare_config_objects(expected, config);
+}
+
+// variables in dependency configs
+
+TEST(Binding, add_prefix_to_variables) {
+	EXPECT_EQ(Resolver::add_prefix_to_variables("${key}", "object"), "${object.key}");
+	EXPECT_EQ(
+		Resolver::add_prefix_to_variables("a ${key} b ${inner.key}${key}", "object.inner_object"),
+		"a ${object.inner_object.key} b ${object.inner_object.inner.key}${object.inner_object.key}"
+	);
+	EXPECT_EQ(Resolver::add_prefix_to_variables("no variables: $key {key}", "object"), "no variables: $key {key}");
+	EXPECT_EQ(Resolver::add_prefix_to_variables("", "object"), "");
+}
+
+TEST(Binding, dependency_variables_follow_bind_path) {
+	for(const std::string bind_path: {"dep", "libraries.dep"}) {
+		Config_definitions config_definitions;
+		config_definitions.add(std::make_unique<Config_definition>(
+			Config_type::DEPENDENCY,
+			get_resource_path("test/binding/dependency_with_variables.yaml"),
+			bind_path
+		));
+
+		const auto config = load_config(config_definitions.config_definitions);
+
+		// the variables refer to the values of the dependency config
+		const auto& dependency = get_bound_object(config, bind_path, "test");
+		EXPECT_EQ(dependency.get<std::string>("label"), "lib-label") << bind_path;
+		const auto& files = dependency.get<Config_object&>("files");
+		EXPECT_EQ(files.get<std::string>("log"), "lib.log") << bind_path;
+		EXPECT_EQ(files.get<std::string>("description"), "lib writes to lib.log") << bind_path;
+		EXPECT_EQ(dependency.get_array<std::string>("tags"), (std::vector<std::string>{"lib", "fixed"})) << bind_path;
+	}
+}
+
+TEST(Binding, dependency_variables_bound_to_root_are_unchanged) {
+	Config_definitions config_definitions;
+	config_definitions.add(std::make_unique<Config_definition>(
+		Config_type::DEPENDENCY,
+		get_resource_path("test/binding/dependency_with_variables.yaml")
+	));
+
+	const auto config = load_config(config_definitions.config_definitions);
+
+	EXPECT_EQ(config.get<std::string>("label"), "lib-label");
+	EXPECT_EQ(config.get<Config_object&>("files").get<std::string>("description"), "lib writes to lib.log");
+}
+
+TEST(Binding, dependency_variables_use_values_overridden_by_main_config) {
+	Config_definitions config_definitions;
+	config_definitions.add(std::make_unique<Config_definition>(
+		Config_type::DEPENDENCY,
+		get_resource_path("test/binding/dependency_with_variables.yaml"),
+		"dep"
+	));
+	config_definitions.add(std::make_unique<Config_definition>(
+		get_resource_path("test/binding/main_with_dependency_variables.yaml")
+	));
+
+	const auto config = load_config(config_definitions.config_definitions);
+
+	// The main config has its own `name` in the root object, and it overrides the `name` of the dependency. The
+	// variables of the dependency refer to the latter.
+	EXPECT_EQ(config.get<std::string>("name"), "app");
+	const auto& dependency = config.get<Config_object&>("dep");
+	EXPECT_EQ(dependency.get<std::string>("label"), "client-label");
+	EXPECT_EQ(dependency.get<Config_object&>("files").get<std::string>("description"), "client writes to client.log");
+}
+
+TEST(Binding, dependency_variables_follow_bind_path_in_builder) {
+	std::vector<std::unique_ptr<Config_definition>> config_definitions;
+	config_definitions.emplace_back(std::make_unique<Dependency_config_definition>(
+		get_resource_path("test/binding/dependency_with_variables.yaml"),
+		"libraries.dep",
+		"dependency.h"
+	));
+
+	const auto config = load_config_for_builder(config_definitions);
+
+	const Config_object expected(parse_yaml(
+		"{libraries: {dep: {name: lib, label: lib-label, tags: [lib, fixed], "
+		"files: {log: lib.log, description: lib writes to lib.log}}}}"
+	));
 	compare_config_objects(expected, config);
 }
 

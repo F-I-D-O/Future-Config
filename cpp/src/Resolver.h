@@ -25,11 +25,25 @@ enum class Resolve_status {
 
 
 class Resolver {
+	// value with a variable that has not been resolved yet
+	struct Unresolved_value {
+		// The value in the config object. The structure of the config object is not changed by the resolver, so the
+		// pointers stay valid.
+		Config_scalar* scalar;
+
+		// path to the value from the root object, for the error messages
+		std::string path;
+	};
+
 	const std::regex variable_regex = std::regex(R"regex(\$\{([^\}]+)\})regex");
 
 	Config_object& config_object;
 
-	std::queue<std::pair<Config_object&, std::string>> unresolved_variables;
+	std::queue<Unresolved_value> unresolved_variables;
+
+	void add_all_variables_to_queue(Config_object& config_object, const std::string& parent_path);
+
+	void add_variable_to_queue(Config_scalar& scalar, const std::string& path);
 
 public:
 	explicit Resolver(Config_object& config):
@@ -41,13 +55,19 @@ public:
 	 */
 	static bool contains_variable(const std::string& text);
 
+	/**
+	 * Adds a prefix to all variables in the text, e.g. `${key}` with the prefix `object` becomes `${object.key}`.
+	 * @return the text with the prefixed variables
+	 */
+	static std::string add_prefix_to_variables(const std::string& text, const std::string& prefix);
+
 	void resolve();
 
 	void add_all_variables_to_queue(Config_object& config_object);
 
 	void process_queue();
 
-	[[nodiscard]] std::tuple<Resolve_status, std::string> resolve_value(const config_property_value& config_property_val) const;
+	[[nodiscard]] std::tuple<Resolve_status, std::string> resolve_value(const Config_scalar& scalar) const;
 
 	[[nodiscard]] std::string get_value(const std::string& var_name) const;
 };

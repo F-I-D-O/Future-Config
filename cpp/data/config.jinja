@@ -35,7 +35,11 @@ struct {{ class.class_name }} {
 	{% if class.array_properties_count > 0 %}{
 		{% for property in class.properties %}
 			{% if property.mode == "array" %}
+				{% if property.scalar_item %}
 		for (const auto& item: config_object.get_array<{{ property.item_type }}>("{{ property.key }}")) {
+				{% else %}
+		for (const auto& item: config_object.get_object_array("{{ property.key }}")) {
+				{% endif %}
 			{{ property.name }}.emplace_back(item);
 		}
 			{% endif %}

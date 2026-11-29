@@ -120,10 +120,13 @@ TEST(Typing, unsupported_values_throw) {
 	EXPECT_THROW(parse_yaml("object:\n  key: ~\n"), std::runtime_error);
 	EXPECT_THROW(parse_yaml("key: [1, ~]\n"), std::runtime_error);
 
-	// empty arrays and arrays with other than scalar values
+	// empty arrays, arrays of arrays, and arrays mixing scalar values with objects
 	EXPECT_THROW(parse_yaml("key: []\n"), std::runtime_error);
 	EXPECT_THROW(parse_yaml("key: [[1, 2]]\n"), std::runtime_error);
-	EXPECT_THROW(parse_yaml("key: [{a: 1}]\n"), std::runtime_error);
+	EXPECT_THROW(parse_yaml("key: [{a: 1}, 2]\n"), std::runtime_error);
+	EXPECT_THROW(parse_yaml("key: [1, {a: 1}]\n"), std::runtime_error);
+	EXPECT_THROW(parse_yaml("key: [{a: 1}, [1, 2]]\n"), std::runtime_error);
+	EXPECT_THROW(parse_yaml("key: [{a: [[1]]}]\n"), std::runtime_error);
 
 	// integers that do not fit to 64 bits
 	EXPECT_THROW(parse_yaml("key: 9223372036854775808\n"), std::runtime_error);
@@ -604,6 +607,67 @@ TEST(Typing, master_array_with_different_types_throws) {
 	EXPECT_THROW(check_master_types(parse_yaml("{array: [1, 2.5]}"), "test source"), std::runtime_error);
 	EXPECT_THROW(check_master_types(parse_yaml("{object: {array: [a, true]}}"), "test source"), std::runtime_error);
 	EXPECT_NO_THROW(check_master_types(parse_yaml("{array: [1, 2], other: [a, b]}"), "test source"));
+}
+
+// variables in array items
+
+TEST(Typing, array_items_with_variables_get_type_of_other_items) {
+	Config_object config(parse_yaml(
+		"{port: 8080, name: app, dir: /opt/data, "
+		"ports: [80, \"${port}\"], names: [\"${port}\", x], files: [./a.txt, \"${dir}/b.txt\"]}"
+	));
+	check_master_types(config, "test");
+	process_variables(config, nullptr);
+
+	EXPECT_EQ(config.get_array<int>("ports"), (std::vector<int>{80, 8080}));
+
+	// the item is not an integer, because the other items are strings
+	EXPECT_EQ(config.get_array<std::string>("names"), (std::vector<std::string>{"8080", "x"}));
+	EXPECT_EQ(
+		config.get_array<std::filesystem::path>("files"),
+		(std::vector<std::filesystem::path>{"./a.txt", "/opt/data/b.txt"})
+	);
+}
+
+TEST(Typing, array_with_variables_in_all_items) {
+	Config_object config(parse_yaml("{port: 8080, other_port: 81, ports: [\"${port}\", \"${other_port}\"]}"));
+	check_master_types(config, "test");
+	process_variables(config, nullptr);
+
+	// the type is determined from the resolved values
+	EXPECT_EQ(config.get_array<int>("ports"), (std::vector<int>{8080, 81}));
+
+	// the resolved values have to be of the same type
+	Config_object different_types(parse_yaml("{port: 8080, name: app, items: [\"${port}\", \"${name}\"]}"));
+	EXPECT_THROW(process_variables(different_types, nullptr), std::runtime_error);
+}
+
+TEST(Typing, array_items_with_variables_get_type_from_reference) {
+	const Config_object type_reference(parse_yaml("{port: 8080, ports: [1], names: [a], ratios: [0.5]}"));
+	Config_object config(parse_yaml(
+		"{port: 8080, ports: [\"${port}\"], names: [\"${port}\"], ratios: [\"${port}\", 1]}"
+	));
+	convert_types(config, type_reference, "test");
+	process_variables(config, &type_reference);
+
+	EXPECT_EQ(config.get_array<int>("ports"), (std::vector<int>{8080}));
+	EXPECT_EQ(config.get_array<std::string>("names"), (std::vector<std::string>{"8080"}));
+	EXPECT_EQ(config.get_array<double>("ratios"), (std::vector<double>{8080.0, 1.0}));
+	EXPECT_EQ(get_type_name(std::get<std::vector<Config_scalar>>(config["ratios"]).front()), "float");
+
+	// the resolved value cannot be converted to the type of the array
+	Config_object wrong_type(parse_yaml("{name: app, ports: [\"${name}\"]}"));
+	EXPECT_THROW(process_variables(wrong_type, &type_reference), std::runtime_error);
+}
+
+TEST(Typing, array_path_item_starting_with_variable_has_to_be_absolute) {
+	Config_object config(parse_yaml("{dir: data, files: [./a.txt, \"${dir}/b.txt\"]}"));
+	EXPECT_THROW(process_variables(config, nullptr), std::runtime_error);
+}
+
+TEST(Typing, master_array_with_different_types_and_variable_throws) {
+	const Config_object config(parse_yaml("{port: 8080, items: [1, \"${port}\", text]}"));
+	EXPECT_THROW(check_master_types(config, "test"), std::runtime_error);
 }
 
 TEST(Typing, variables_are_replaced_by_text_of_typed_values) {

@@ -133,9 +133,10 @@ Each configuration value has a type. The members of the generated config classes
 | path | `/opt/app`, `./results`, `../data/in.csv`, `~/data`, `C:\data`, `C:/data`, `\\server\share` | `logs/app.log`, `text/plain` (strings) |
 | string | anything else, and any quoted value: `"8080"`, `'true'` | |
 | array | `[1, 2, 3]` - all items have to be of the same type | |
+| array of objects | `[{name: a, port: 1}, {name: b, port: 2}]` - see [Arrays of objects](#arrays-of-objects) | |
 | object | a map of properties | |
 
-The types of integers, floats, and booleans follow the [YAML 1.2 Core schema](https://yaml.org/spec/1.2.2/#103-core-schema). Null values (`~`, `null`, or a key without a value) and empty arrays are not supported, because they do not determine a type.
+The types of integers, floats, and booleans follow the [YAML 1.2 Core schema](https://yaml.org/spec/1.2.2/#103-core-schema). Null values (`~`, `null`, or a key without a value) and empty arrays are not supported, because they do not determine a type. Arrays of arrays and arrays mixing scalar values with objects are not supported either.
 
 A specific type can be forced by a YAML tag:
 
@@ -156,13 +157,33 @@ The type of each property is determined by its default value in the master confi
 | boolean | boolean |
 | path | path, string |
 | array | array, each item is converted to the type of the array items |
+| array of objects | array of objects, the values in each item are converted to the types of the values in the first item of the array in the master config |
 | object | object |
 
 Any other value is an error, reported when the configuration is loaded. The error message contains the property, the config source, and both types. Properties that are not present in the master config have the types determined from their values.
 
 For the command line arguments, this means that the value for a string property is always used as it is (`--name 123` is the string `123`), and that the value for a path property does not need the form of a path (`--out_dir results`).
 
-Variables are replaced by the text of the referenced values. The value with resolved variables is then converted to the type of the property. If the default value in the master config contains a variable, the type of the property is determined from the resolved value.
+Variables are replaced by the text of the referenced values. The value with resolved variables is then converted to the type of the property. If the default value in the master config contains a variable, the type of the property is determined from the resolved value. Variables can be used in the items of arrays too. An array item with a variable gets the type of the other items of the array.
+
+## Arrays of objects
+An array can contain objects instead of scalar values:
+
+```yaml
+servers:
+  - name: main
+    port: 8080
+  - name: backup
+    port: 8081
+```
+
+In the generated config classes, the array is a `std::vector` of a class generated for the items (`Servers_item` in the example). The following rules apply:
+
+- In the master config, all items of the array have to have the same keys, with values of the same types. This also applies to the objects and arrays inside the items.
+- An array from a user config file **replaces the whole array** from the master config. The items are not merged, so the user config determines the number of the items.
+- Therefore, each item in a user config file has to contain all keys that the items in the master config have. A missing key is an error, reported when the configuration is loaded.
+- The items can contain variables, but a variable cannot refer to a value inside an array.
+- The keys inside the items cannot be set from the command line.
 
 ## Paths
 Only the values that are unambiguously paths are recognized as paths: the values starting with `/`, `./`, `../`, `~/`, a drive letter (`C:\`, `C:/`), or `\\`. Other values, like `logs/app.log`, are strings unless they are marked with the `!path` tag, or unless they are given for a property that is a path in the master config. Note that the quotes do not prevent the recognition, use the `!!str` tag for a string that looks like a path.
@@ -239,6 +260,7 @@ The following rules apply:
 - Local config files and command line arguments can only be bound to an object that already exists in the configuration, otherwise, an exception is raised.
 - Command line arguments are only searched in the bound object. Therefore, a key has to be unique only within the bound object, and the keys outside the bound object are unknown arguments.
 - Variables are not affected by binding. They are always specified by the full path from the root object, e.g. `${server.network.port}`, even in a bound config file.
+- The exception are the master config files of the dependencies: there, the variables are specified from the root of the dependency config, so the dependency config works unchanged wherever it is bound. A dependency config with `${name}`, bound to `dep`, uses the value of `dep.name`.
 
 ### C++
 ```cpp

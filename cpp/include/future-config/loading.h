@@ -107,6 +107,15 @@ FUTURE_CONFIG_EXPORT const Config_object& get_bound_object(
  */
 Config_object FUTURE_CONFIG_EXPORT bind_config(Config_object config, const std::string& bind_path);
 
+/**
+ * Changes the variables in a dependency config so that they refer to the same values after the config is bound:
+ * the bind path is added to the path of every variable (`${key}` becomes `${bind.path.key}`). Therefore, the variables
+ * in a dependency config are always specified from the root of the dependency config, wherever it is bound.
+ * @param config config object with the content of the dependency config, before it is bound
+ * @param bind_path path to the object the config is going to be bound to. Nothing is changed for an empty path.
+ */
+void FUTURE_CONFIG_EXPORT rebase_variables(Config_object& config, const std::string& bind_path);
+
 
 Config_object FUTURE_CONFIG_EXPORT parse_command_line_config(
 	const Command_line_config_definition& command_line_config,
@@ -270,6 +279,10 @@ Config_object load_config(const I& config_definitions, Config_log_level log_leve
 				}
 				get_bound_object(result_config.value(), file_config.bind_path, source_description);
 			}
+			// the variables in the dependency configs are specified from the root of the dependency config
+			if(file_config.type == Config_type::DEPENDENCY) {
+				rebase_variables(config, file_config.bind_path);
+			}
 			config = bind_config(std::move(config), file_config.bind_path);
 		}
 
@@ -333,7 +346,11 @@ Config_object load_config_for_builder(const I& config_definitions) {
 			);
 		}
 
-		// dependency configs are placed into the object they are bound to
+		// Dependency configs are placed into the object they are bound to. Their variables are specified from the
+		// root of the dependency config.
+		if(file_config.type == Config_type::DEPENDENCY) {
+			rebase_variables(config, file_config.bind_path);
+		}
 		config = bind_config(std::move(config), file_config.bind_path);
 
 		// all the configs are master configs here: the types are determined by the configs loaded so far

@@ -1,0 +1,6 @@
+name: lib
+label: ${name}-label
+files:
+  log: ${name}.log
+  description: ${name} writes to ${files.log}
+tags: ["${name}", fixed]

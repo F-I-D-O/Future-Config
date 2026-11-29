@@ -15,7 +15,7 @@ struct Array_of_objects_config {
 	std::vector<Array_of_objects_item> array_of_objects;
 
 	explicit Array_of_objects_config(const fc::Config_object& config_object){
-		for (const auto& item: config_object.get_array<fc::Config_object>("array_of_objects")) {
+		for (const auto& item: config_object.get_object_array("array_of_objects")) {
 			array_of_objects.emplace_back(item);
 		}
 	};

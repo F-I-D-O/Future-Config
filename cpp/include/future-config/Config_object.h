@@ -41,15 +41,20 @@ using Config_scalar = std::variant<
 using config_object_property_value = std::unique_ptr<Config_object>;
 
 
+/**
+ * Value of a config property: a scalar, an array of scalars, an object, or an array of objects.
+ */
 using config_property_value = std::variant<
 	Config_scalar,
 	std::vector<Config_scalar>,
-	config_object_property_value
+	config_object_property_value,
+	std::vector<Config_object>
 >;
 
 constexpr unsigned short scalar_index = 0;
 constexpr unsigned short array_index = 1;
 constexpr unsigned short object_index = 2;
+constexpr unsigned short object_array_index = 3;
 
 /**
  * @return name of the type of the scalar value: string, int, float, bool, or path
@@ -239,7 +244,12 @@ public:
 		}
 	}
 
-
+	/**
+	 * Gets an array of objects.
+	 * @param key key of the property
+	 * @throws std::runtime_error if the property is not an array of objects
+	 */
+	[[nodiscard]] const std::vector<Config_object>& get_object_array(const std::string& key) const;
 };
 
 template<>

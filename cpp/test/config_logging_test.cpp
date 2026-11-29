@@ -183,6 +183,29 @@ TEST_F(Config_logging, single_source) {
 	);
 }
 
+TEST_F(Config_logging, array_of_objects) {
+	const auto master_path = get_resource_path("test/object_array/master.yaml").string();
+	const auto local_path = get_resource_path("test/object_array/local.yaml").string();
+	Config_definitions config_definitions;
+	config_definitions.add(std::make_unique<Config_definition>(master_path));
+	config_definitions.add(std::make_unique<Config_definition>(Config_type::LOCAL, local_path));
+
+	load_config(config_definitions.config_definitions, Config_log_level::CHAIN);
+
+	// The array is a single value with a single origin. The items are written in the flow style, with sorted keys.
+	EXPECT_EQ(
+		get_log(),
+		sources_header
+			+ "[1] main   " + master_path + "\n"
+			+ "[2] local  " + local_path + "\n"
+			+ chain_header
+			+ "├── animals: [{animal: snake, label: zoo-snake, legs: 0}]  [2]\n"
+			"│   ┆╌╌ [1] [{animal: bear, label: ${name}-bear, legs: 4}, {animal: chicken, label: ${name}-chicken, legs: 2}]\n"
+			"│   ┆╌╌ [2] [{animal: snake, label: ${name}-snake, legs: 0}]\n"
+			"└── name: zoo                                              [1]\n"
+	);
+}
+
 TEST_F(Config_logging, level_from_command_line) {
 	const std::vector<const char*> arguments{"program_name", "--fconfig_log", "chain", "--port", "5"};
 	const auto config_definitions = get_config_definitions(arguments);

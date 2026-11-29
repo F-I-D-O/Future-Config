@@ -1,0 +1,4 @@
+animals:
+  - animal: snake
+    legs: 0
+    label: ${name}-snake

@@ -110,7 +110,8 @@ Config_scalar create_scalar(const fkyaml::node& node, const std::string& key_pat
 		));
 	}
 	throw std::runtime_error(format::format(
-		"The property {} contains an unsupported value: {}. Arrays can only contain scalar values.",
+		"The property {} contains an unsupported value: {}. An array can contain either scalar values, or objects. "
+		"Arrays of arrays and arrays mixing scalar values with objects are not supported.",
 		key_path,
 		get_type_name(node)
 	));
@@ -134,11 +135,30 @@ Config_object create_config_object(const fkyaml::node& yaml_config, const std::s
 					key_path
 				));
 			}
-			std::vector<Config_scalar> items;
-			for(const auto& item: value) {
-				items.push_back(create_scalar(item, key_path));
+			if(value.begin()->is_mapping()) {
+				// array of objects
+				std::vector<Config_object> items;
+				for(const auto& item: value) {
+					const auto item_path = format::format("{}[{}]", key_path, items.size());
+					if(!item.is_mapping()) {
+						throw std::runtime_error(format::format(
+							"The item {} is not an object ({}), while the previous items of the array are objects. "
+							"An array can contain either scalar values, or objects.",
+							item_path,
+							get_type_name(item)
+						));
+					}
+					items.push_back(create_config_object(item, item_path));
+				}
+				config_object.emplace(key, std::move(items));
 			}
-			config_object.emplace(key, std::move(items));
+			else {
+				std::vector<Config_scalar> items;
+				for(const auto& item: value) {
+					items.push_back(create_scalar(item, key_path));
+				}
+				config_object.emplace(key, std::move(items));
+			}
 		}
 		else {
 			config_object.emplace(key, create_scalar(value, key_path));
