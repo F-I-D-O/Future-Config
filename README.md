@@ -16,18 +16,20 @@ Note that Future Config is still not fully implemented. The following table show
 
 | Feature | C++ | Python | Java |
 |---------|-----|--------|------|
-| Config File Format | YAML | custom temporary format | custom temporary format |
+| Config File Format | YAML | YAML | custom temporary format |
 | Default/User Configs | yes | yes | yes |
 | Config Class Generation | yes | yes | yes |
 | Config Hierarchy | yes | yes | yes |
 | String Variables | yes | yes | yes |
-| Documentation | yes | no | no |
-| Loading config from program arguments | yes | no | no |
+| Documentation | yes | yes | no |
+| Loading config from program arguments | yes | yes | no |
+
+The C++ and Python implementations are aligned: the same config files give the same configuration in both languages. The few exceptions are listed in the [Python documentation](python/README.md#differences-from-the-c-implementation). The Java implementation still uses the [legacy config file syntax](#legacy-config-file-syntax-java).
 
 Although the config system should be identical in all supported languages, the necessary integration steps differ. Use the following links to get more information about the integration in a specific language:
 
 - [C++](doc/C++.md)
-- Python
+- [Python](python/README.md)
 - Java
 
 
@@ -38,17 +40,27 @@ Although the config system should be identical in all supported languages, the n
 
 ## Python
 
-1. `pip install fconfig`
-2. Create your master config file in your project's resources
-3. Generate config classes:
-    ```
-	from fconfig import configuration
-	configuration.generate_config()
+The Python implementation of Future Config requires Python 3.13 or newer.
+
+1. Install the Future Config package: `pip install fconfig`
+1. Create your master config file in your project package
+	- by default, the file should be: `<project package>/data/config.yaml`.
+1. Run the builder tool that generates the config classes:
+	```bash
+	fconfig_builder --name <your_project> --source_dir <project package directory> --main <path_to_config_file>
 	```
-4. Use the generated config classes:
+1. Now, your config classes are generated in `<project package>/config/<your_project>_config.py` and ready to use in your project. Basic usage:
+	```python
+	import fconfig
+
+	# Import the generated config class
+	from your_project.config.your_project_config import YourProjectConfig
+
+	# load the config
+	config = fconfig.load(YourProjectConfig, fconfig.LoadOptions(local_config_path=local_config_path))
 	```
-	import yourproject.confi.yourproject_config.config
-	```
+
+For the details, the configs of the dependencies, and the development and testing of the Python implementation, see the [Python documentation](python/README.md).
 
 
 ## Java
@@ -143,7 +155,7 @@ A specific type can be forced by a YAML tag:
 ```yaml
 version: !!str 1.5          # string instead of float
 log_file: !path logs/app.log  # path instead of string
-pattern: !!str ./*.txt      # string instead of path
+pattern: !!str ./*.txt      # string instead of path (C++ only)
 ```
 
 ## The master config determines the types
@@ -177,7 +189,7 @@ servers:
     port: 8081
 ```
 
-In the generated config classes, the array is a `std::vector` of a class generated for the items (`Servers_item` in the example). The following rules apply:
+In the generated config classes, the array is a `std::vector` (C++) or a `list` (Python) of a class generated for the items (`Servers_item` in C++ and `ServersItem` in Python for the example). The following rules apply:
 
 - In the master config, all items of the array have to have the same keys, with values of the same types. This also applies to the objects and arrays inside the items.
 - An array from a user config file **replaces the whole array** from the master config. The items are not merged, so the user config determines the number of the items.
@@ -186,7 +198,7 @@ In the generated config classes, the array is a `std::vector` of a class generat
 - The keys inside the items cannot be set from the command line.
 
 ## Paths
-Only the values that are unambiguously paths are recognized as paths: the values starting with `/`, `./`, `../`, `~/`, a drive letter (`C:\`, `C:/`), or `\\`. Other values, like `logs/app.log`, are strings unless they are marked with the `!path` tag, or unless they are given for a property that is a path in the master config. Note that the quotes do not prevent the recognition, use the `!!str` tag for a string that looks like a path.
+Only the values that are unambiguously paths are recognized as paths: the values starting with `/`, `./`, `../`, `~/`, a drive letter (`C:\`, `C:/`), or `\\`. Other values, like `logs/app.log`, are strings unless they are marked with the `!path` tag, or unless they are given for a property that is a path in the master config. Note that the quotes do not prevent the recognition, use the `!!str` tag for a string that looks like a path (in Python, the `!!str` tag does not prevent the recognition either).
 
 **Relative paths are converted to absolute paths** when the configuration is loaded, so your program does not have to know where the configuration came from:
 
@@ -198,7 +210,7 @@ The exceptions are:
 - Paths relative to the home directory (`~/...`) are not changed, the `~` is not expanded.
 - A path starting with a variable (`${data_dir}/results`) is left to the variable: the variable has to hold an absolute path (a relative path in the variable itself is converted where the variable is defined). If the path is still relative after the variable is resolved, an error is raised.
 
-In the generated C++ config classes, the paths are `std::filesystem::path` members.
+In the generated config classes, the paths are `std::filesystem::path` members in C++ and `pathlib.Path` members in Python.
 
 
 # Advanced Usage
@@ -233,6 +245,20 @@ auto config = fc::load<Your_config_class>({
 ```
 
 When creating the config definitions manually, pass the allowed arguments as the third argument of the `fc::Command_line_config_definition` constructor.
+
+In Python:
+
+```python
+config = fconfig.load(
+    YourConfigClass,
+    fconfig.LoadOptions(
+        command_line_arguments=sys.argv,
+        allowed_command_line_arguments=["local_config", "dry_run"],  # --local_config and --dry_run are not config keys
+    ),
+)
+```
+
+When creating the config definitions manually, pass the allowed arguments as the second argument of the `fconfig.CommandLineConfigDefinition` constructor.
 
 
 ## Binding config sources to objects
@@ -280,6 +306,27 @@ config_definitions.emplace_back(std::make_unique<fc::Config_definition>(
 ));
 ```
 
+### Python
+```python
+config = fconfig.load(
+    YourConfigClass,
+    fconfig.LoadOptions(
+        local_config_path=Path("<path_to_user_config_file>"),
+        local_config_bind_path="server.network",
+        command_line_arguments=sys.argv,
+        command_line_bind_path="server.network",
+    ),
+)
+```
+
+When creating the config definitions manually, pass the bind path as the last argument of the `fconfig.ConfigDefinition` and `fconfig.CommandLineConfigDefinition` constructors:
+
+```python
+config_definitions.append(
+    fconfig.ConfigDefinition(Path("<path_to_user_config_file>"), fconfig.ConfigType.LOCAL, "server.network")
+)
+```
+
 
 ## Config logging
 To find out where the configuration values come from, you can turn on the config logging with the `--fconfig_log <level>` command line argument. The levels are:
@@ -318,7 +365,8 @@ The solid lines show the configuration hierarchy, the dashed lines show the over
 Notes:
 
 - The `--fconfig_log` argument is processed only if the command line arguments are passed to Future Config. It is never reported as an unknown argument.
-- The log is written using the default logger of the [spdlog](https://github.com/gabime/spdlog) library, with the `info` level. Therefore, it is not visible if your application sets a higher log level.
+- In C++, the log is written using the default logger of the [spdlog](https://github.com/gabime/spdlog) library, with the `info` level. Therefore, it is not visible if your application sets a higher log level.
+- In Python, the log is written to the `fconfig` logger of the standard `logging` module, with the `INFO` level. The library does not configure logging, so the log is visible only if your application enables this level (e.g., `logging.basicConfig(level=logging.INFO)`).
 - The `values` and `chain` levels log **all** configuration values, including passwords and other secrets.
 
 ### C++
@@ -332,6 +380,18 @@ auto config = fc::load<Your_config_class>({
 ```
 
 When loading the config from manually created config definitions, pass the level as the second argument of the `fc::load_config` function.
+
+### Python
+The level can be also set in the code. If the `--fconfig_log` argument is present, it has a priority.
+
+```python
+config = fconfig.load(
+    YourConfigClass,
+    fconfig.LoadOptions(command_line_arguments=sys.argv, config_log_level=fconfig.ConfigLogLevel.SOURCES),
+)
+```
+
+When loading the config from manually created config definitions, pass the level as the second argument of the `fconfig.load_config` function.
 
 
 ## Customizing the config loading order
@@ -364,8 +424,29 @@ The default type for the `Config_definition` constructor is `MAIN`, and the defa
 config_definitions.emplace_back(std::make_unique<fc::Config_definition>());
 ```
 
+### Python
+First, we create a list of config definitions. Note that the order matters, the last config definition has the highest precedence.
+```python
+config_definitions = [
+    # the master config definition
+    fconfig.ConfigDefinition(Path("<path_to_main_config_file>")),
+    # the user config definition
+    fconfig.ConfigDefinition(Path("<path_to_user_config_file>"), fconfig.ConfigType.LOCAL),
+    # the command line config definition
+    fconfig.CommandLineConfigDefinition(sys.argv),
+]
+```
 
-# Legacy Config File Syntax
+Then, we can load the config using the `load` function:
+```python
+config = fconfig.load(YourConfigClass, fconfig.LoadOptions(config_definitions=config_definitions))
+```
+
+The definitions of the default master config files (those passed to the builder) are returned by `fconfig.get_default_config_definitions(YourConfigClass)`.
+
+
+# Legacy Config File Syntax (Java)
+The Java implementation still uses the config file format described in this section. The C++ and Python implementations use YAML.
 
 ## Why another config format?
 
@@ -470,7 +551,7 @@ object_hierarchy:
 
 
 
-# Legacy Principles
+# Legacy Principles (Java)
 
 - Config propagation to config instances of the dependencies is handled automatically by the builder. The data transfer is a part of the generated code.
 - There is only one config instance per project. Dependency config instance in the main/child project is the same as in the dependency project.

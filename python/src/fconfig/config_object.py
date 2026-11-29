@@ -59,7 +59,8 @@ def float_to_string(value: float) -> str:
         return f"{prefix}0.0"
 
     if exponent >= 0:
-        fixed = digits + "0" * exponent
+        # an integer: all its digits are written, not only the digits needed to read the same number back
+        fixed = str(abs(int(value)))
     elif len(digits) > -exponent:
         fixed = f"{digits[:exponent]}.{digits[exponent:]}"
     else:

@@ -14,7 +14,7 @@ from common import (
     parse_yaml,
 )
 from fconfig.common import CommandLineConfigDefinition, ConfigDefinition, ConfigDefinitionBase, ConfigType
-from fconfig.config_object import ConfigObject
+from fconfig.config_object import ConfigObject, float_to_string
 from fconfig.config_typing import (
     check_master_types,
     convert_types,
@@ -49,6 +49,32 @@ def test_floats():
     assert get_typed_value(".inf") == "float .inf"
     assert get_typed_value("-.inf") == "float -.inf"
     assert get_typed_value(".nan") == "float .nan"
+
+
+def test_float_text_is_the_same_as_in_cpp():
+    # the texts were produced by std::to_chars, which is used by the C++ implementation
+    for value, text in [
+        (0.0, "0.0"),
+        (-0.0, "-0.0"),
+        (10000.0, "10000.0"),
+        (100000.0, "1e+05"),
+        (120000.0, "120000.0"),
+        (1200000.0, "1200000.0"),
+        (1234567.0, "1234567.0"),
+        (1.5e10, "1.5e+10"),
+        (9.223372036854776e18, "9223372036854775808.0"),
+        (1.2345678901234567e20, "123456789012345667584.0"),
+        (1e22, "1e+22"),
+        (1.7976931348623157e308, "1.7976931348623157e+308"),
+        (5e-324, "5e-324"),
+        (0.001, "0.001"),
+        (0.0001, "1e-04"),
+        (0.00012, "0.00012"),
+        (0.000123456, "0.000123456"),
+        (1e-7, "1e-07"),
+        (2.5e-5, "2.5e-05"),
+    ]:
+        assert float_to_string(value) == text
 
 
 def test_booleans():
